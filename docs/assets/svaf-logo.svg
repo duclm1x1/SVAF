@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="SVAF logo">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6d5efc"/>
+      <stop offset="1" stop-color="#00d4ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="48" fill="url(#g)"/>
+  <rect x="16" y="16" width="224" height="224" rx="48" fill="none" stroke="#0b0f1a" stroke-opacity="0.15" stroke-width="4"/>
+  <path d="M104 88 L104 168 L170 128 Z" fill="#0b0f1a"/>
+  <g stroke="#ffffff" stroke-width="8" stroke-linecap="round" opacity="0.92">
+    <line x1="72" y1="104" x2="72" y2="152"/>
+    <line x1="88" y1="92" x2="88" y2="164"/>
+    <line x1="186" y1="112" x2="186" y2="144"/>
+  </g>
+</svg>

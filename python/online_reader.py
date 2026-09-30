@@ -1,0 +1,139 @@
+"""
+SVAF Online Video Reader
+Detects URL type and resolves to FFmpeg-compatible input source.
+Supports: Facebook, YouTube, TikTok, Twitter, HLS, DASH, direct HTTP.
+"""
+
+import re
+import subprocess
+import json
+import shutil
+from urllib.parse import urlparse
+from typing import Literal
+
+
+SOCIAL_DOMAINS = {
+    "facebook.com", "fb.watch", "m.facebook.com",
+    "youtube.com", "youtu.be", "m.youtube.com",
+    "tiktok.com", "vm.tiktok.com",
+    "twitter.com", "x.com", "t.co",
+    "instagram.com", "instagr.am",
+    "reddit.com", "v.redd.it",
+    "twitch.tv",
+    "vimeo.com",
+    "dailymotion.com",
+}
+
+SourceType = Literal["local", "social", "hls", "dash", "direct"]
+
+
+def detect_type(url: str) -> SourceType:
+    if not url.startswith(("http://", "https://")):
+        return "local"
+    parsed = urlparse(url)
+    domain = parsed.netloc.lstrip("www.").lower()
+    if domain in SOCIAL_DOMAINS:
+        return "social"
+    path = parsed.path.lower()
+    if path.endswith(".m3u8"):
+        return "hls"
+    if path.endswith(".mpd"):
+        return "dash"
+    return "direct"
+
+
+def get_ffmpeg_input(url: str) -> tuple[str, bool]:
+    """Resolve URL to FFmpeg-compatible input.
+    Returns (path_or_url, is_temp_file).
+    Caller must delete temp file when is_temp_file=True.
+    """
+    src_type = detect_type(url)
+    if src_type == "local":
+        return url, False
+    if src_type == "social":
+        return _download_social(url)
+    # HLS, DASH, direct — FFmpeg handles natively
+    return url, False
+
+
+def _download_social(url: str) -> tuple[str, bool]:
+    """Download social media video to temp file with merged audio+video."""
+    import tempfile, os
+    if not shutil.which("yt-dlp"):
+        raise RuntimeError("yt-dlp not found. Run: pip install yt-dlp")
+
+    tmp_dir = tempfile.mkdtemp(prefix="svaf_")
+    tmp_path = os.path.join(tmp_dir, "video.mp4")
+
+    cmd = [
+        "yt-dlp",
+        "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best",
+        "--merge-output-format", "mp4",
+        "--no-playlist",
+        "-o", tmp_path,
+        url,
+    ]
+    print(f"[SVAF][online] Downloading via yt-dlp...")
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    if result.returncode != 0:
+        raise RuntimeError(f"yt-dlp failed: {result.stderr.strip()[-300:]}")
+
+    if not os.path.exists(tmp_path):
+        # yt-dlp may have named it differently
+        files = [f for f in os.listdir(tmp_dir) if f.endswith((".mp4", ".mkv", ".webm"))]
+        if not files:
+            raise RuntimeError(f"yt-dlp produced no output file in {tmp_dir}")
+        tmp_path = os.path.join(tmp_dir, files[0])
+
+    size_mb = os.path.getsize(tmp_path) / 1_048_576
+    print(f"[SVAF][online] Downloaded: {size_mb:.1f}MB → {tmp_path}")
+    return tmp_path, True
+
+
+def get_duration_ms(ffmpeg_input: str) -> int:
+    """Probe video duration using ffprobe. Returns milliseconds."""
+    if not shutil.which("ffprobe"):
+        raise RuntimeError("ffprobe not found. Install FFmpeg.")
+
+    cmd = [
+        "ffprobe", "-v", "quiet",
+        "-print_format", "json",
+        "-show_format",
+        ffmpeg_input,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        return 0
+    data = json.loads(result.stdout)
+    duration_s = float(data.get("format", {}).get("duration", 0))
+    return int(duration_s * 1000)
+
+
+def get_video_info(ffmpeg_input: str) -> dict:
+    """Return basic video metadata."""
+    if not shutil.which("ffprobe"):
+        return {}
+    cmd = [
+        "ffprobe", "-v", "quiet",
+        "-print_format", "json",
+        "-show_format", "-show_streams",
+        ffmpeg_input,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        return {}
+    data = json.loads(result.stdout)
+    fmt = data.get("format", {})
+    streams = data.get("streams", [])
+    video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
+    audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
+    return {
+        "duration_ms": int(float(fmt.get("duration", 0)) * 1000),
+        "size_bytes": int(fmt.get("size", 0)) or None,
+        "format_name": fmt.get("format_name", ""),
+        "has_audio": bool(audio_stream),
+        "has_video": bool(video_stream),
+        "width": video_stream.get("width"),
+        "height": video_stream.get("height"),
+        "codec": video_stream.get("codec_name"),
+    }

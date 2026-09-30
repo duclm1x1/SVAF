@@ -1,0 +1,12 @@
+# SVAF core — the video-ingestion pipeline.
+# ffmpeg / ffprobe must be installed and on PATH (not a pip package).
+
+ffmpeg-python>=0.2.0
+faster-whisper>=1.0.0
+Pillow>=10.0.0
+rapidocr_onnxruntime>=1.4.4
+yt-dlp>=2024.11.0
+anthropic>=0.40.0
+httpx>=0.27.0
+requests>=2.31.0
+scenedetect[opencv]>=0.6.4

@@ -1,0 +1,226 @@
+# SVAF — Semantic Video Abstraction Format
+
+<p align="center">
+  <img src="docs/assets/svaf-logo.svg" alt="SVAF Logo" width="128" height="128">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Release-v1.0.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
+  <br>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/MCP-compatible-6d5efc?style=flat-square" alt="MCP">
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat-square" alt="Platform">
+</p>
+
+<p align="center">
+  <strong><a href="docs/ARCHITECTURE.md">Architecture</a> | <a href="docs/MCP.md">MCP</a> | <a href="docs/DIVE_PLUGIN.md">Dive-Agent Plugin</a></strong>
+</p>
+
+<p align="center">
+  <strong>Make video readable by AI.</strong>
+</p>
+
+<p align="center">
+  SVAF turns any video — a YouTube/Facebook/TikTok/Instagram/X/Vimeo link, an HLS/DASH stream, or a local
+  file — into a compact, structured <code>.svaf.json</code> that fuses speech, scenes, on-screen text,
+  and optional AI frame descriptions. An agent can then <em>watch</em> an hour of video for the cost of a
+  few thousand tokens: <strong>97–99% fewer tokens than raw pixels</strong>.
+</p>
+
+---
+
+## ✨ Features
+
+- **One document per video** — searchable, seekable, quotable. No pixel decoding after ingest.
+- **Three fused layers** — audio transcript (Whisper), scene/I-frame scan (no full decode), and on-screen text OCR + optional vision.
+- **Any source** — `facebook`, `youtube`, `tiktok`, `twitter/x`, `instagram`, `reddit`, `vimeo`, HLS `.m3u8`, DASH `.mpd`, direct HTTP, and 11 local container formats.
+- **Token economics built in** — a 45-minute episode collapses from ~2.7M tokens to ~25k.
+- **Three surfaces, one engine** — a plain **CLI**, a **Python API**, an **MCP server**, and a native **Dive-Agent plugin** (T4 tools + T1 skill).
+- **Provider-agnostic vision** — route AI frame analysis through any OpenAI-compatible gateway or Anthropic-native endpoint; works with **no API key** (transcript + OCR only).
+- **Offline-first** — local `faster-whisper` transcription and local OCR (`rapidocr`/`tesseract`) with graceful fallbacks at every layer.
+- **Cache-aware** — ingest once, then query the same `.svaf.json` from any surface.
+- **Portable** — no hardcoded paths; everything is env-configurable.
+
+## 📼 Supported inputs
+
+| Kind | Sources |
+|---|---|
+| **Social / streaming** | Facebook (incl. Reels), YouTube, TikTok, Twitter/X, Instagram, Reddit, Vimeo, Twitch, Dailymotion |
+| **Streams** | HLS `.m3u8`, DASH `.mpd`, direct HTTP URLs |
+| **Local files** | `.mp4` `.ts` `.m2ts` `.mov` `.mkv` `.hevc` `.avi` `.webm` `.wmv` `.flv` `.mxf` |
+
+## 📥 Installation
+
+**Requirements:** Python 3.10+, and `ffmpeg` + `ffprobe` on your PATH.
+
+```bash
+git clone https://github.com/duclm1x1/SVAF.git
+cd SVAF
+pip install -r requirements.txt
+```
+
+Optional API keys (for AI vision + API transcription) go in a `.env` — copy
+[`.env.example`](.env.example). SVAF works without any key using local
+transcription + OCR.
+
+```bash
+cp .env.example .env      # then fill in SVAF_VISION_API_KEY / ANTHROPIC_API_KEY
+```
+
+## 🚀 Usage
+
+### CLI (JSON out)
+
+Every command prints a single JSON object, so it pipes straight into an agent.
+
+```bash
+# Ingest a video (URL or local path) → .svaf.json
+python python/svaf_cli.py ingest "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+# Fast pass: transcript + OCR only, no AI vision
+python python/svaf_cli.py ingest "https://www.facebook.com/reel/1251969479701713" --skip-vision
+
+# Query the result
+python python/svaf_cli.py summarize output/<file>.svaf.json
+python python/svaf_cli.py search    output/<file>.svaf.json "combat"
+python python/svaf_cli.py seek      output/<file>.svaf.json 600000
+python python/svaf_cli.py scenes    output/<file>.svaf.json
+python python/svaf_cli.py to-prompt output/<file>.svaf.json        # <video_content> block
+python python/svaf_cli.py list
+```
+
+### Python API
+
+```python
+from svaf_reader import SVAFReader
+
+r = SVAFReader(r"output/episode.svaf.json")
+print(r)                              # SVAFReader(..., duration=00:45:00, events=52, ~22,000 tokens)
+print(r.summarize())                  # Full summary, < 2k tokens
+print(r.to_prompt())                  # AI-ready text block
+print(r.seek(600_000))                # Event active at minute 10
+print(r.search("combat"))             # Scenes tagged "combat"
+print(r.search_transcript("hero"))    # Lines mentioning "hero"
+print(r.search_text("TDEE"))          # Events with visible on-screen text/UI
+```
+
+### MCP server
+
+```bash
+pip install -r requirements_mcp.txt
+python python/svaf_mcp_server.py                 # stdio  (Claude Desktop, agents)
+python python/svaf_mcp_server.py --http          # HTTP on port 8090
+```
+
+Wire it into Claude Desktop / Cursor / Cline with
+[`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
+Seven tools are exposed — see [docs/MCP.md](docs/MCP.md).
+
+### Dive-Agent plugin
+
+This repo is also a native Dive-Agent plugin (**T4 tools + T1 skill**): eight
+`dive.svaf_*` tools plus the `svaf-video-reader` methodology. Build it inside the
+Dive harness, or drop a built copy into `~/.dive/plugins/svaf-video-reader/`.
+See [docs/DIVE_PLUGIN.md](docs/DIVE_PLUGIN.md).
+
+## 🧠 Token economics
+
+| Source | Raw pixels (est.) | SVAF | Reduction |
+|---|---:|---:|---:|
+| Facebook Reel, 1 min | ~108k tokens | ~3k | **97%** |
+| YouTube video, 10 min | ~600k tokens | ~8k | **99%** |
+| Episode, 45 min `.ts` | ~2.7M tokens | ~25k | **99%+** |
+
+## 🏗️ Architecture
+
+```
+Input → URL detection → FFmpeg source resolution
+                              ↓
+          ┌──────────────┬──────────────┐
+          │ Audio layer  │ Scene layer  │  (parallel)
+          │ Whisper STT  │ FFmpeg I-scan│
+          └──────┬───────┴──────┬───────┘
+                 │              │
+          Vision + OCR layer (per keyframe)
+                 │
+          Temporal index → .svaf.json
+```
+
+Full detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## 📁 Project structure
+
+```
+SVAF/
+├── python/
+│   ├── svaf_converter.py     # CLI + Python API, orchestrates the layers
+│   ├── svaf_pipeline.py      # the 4 async layers
+│   ├── svaf_reader.py        # query interface
+│   ├── online_reader.py      # URL detection + yt-dlp + ffprobe
+│   ├── svaf_cli.py           # unified JSON CLI (used by the Dive tools)
+│   └── svaf_mcp_server.py    # MCP server (7 tools)
+├── src/                      # Dive-Agent plugin (TypeScript)
+│   ├── index.ts              # DivePlugin default export
+│   ├── apply.ts              # registers tools + skill
+│   ├── tools.ts              # 8 tool specs + handlers
+│   ├── skill.ts              # T1 skill contribution
+│   └── python-runner.ts      # spawns svaf_cli.py
+├── skills/svaf-video-reader/SKILL.md
+├── dive-plugin.json          # Dive-Agent plugin manifest (V3)
+└── docs/ · examples/
+```
+
+## ⚙️ Configuration
+
+All configuration is environment variables (see [`.env.example`](.env.example)):
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `SVAF_OUTPUT_DIR` | Where `.svaf.json` files are written/read | `<repo>/output` |
+| `SVAF_PYTHON` | Interpreter used by the Dive tools | `python` |
+| `SVAF_VISION_BASE_URL` | OpenAI-compatible gateway (preferred) | — |
+| `SVAF_VISION_API_KEY` / `ANTHROPIC_API_KEY` | Vision + transcription key | — |
+| `SVAF_VISION_MODEL` | Vision model | `claude-haiku-4-5-20251001` |
+| `SVAF_TRANSCRIBE_MODEL` | API transcription model | `gpt-4o-mini-transcribe` |
+| `ANTHROPIC_BASE_URL` | Anthropic-native endpoint override | `api.anthropic.com` |
+
+## ❓ FAQ
+
+### Do I need an API key?
+
+No. Without a key SVAF still produces a transcript (local `faster-whisper`) and
+on-screen text (local OCR). The key only adds AI scene descriptions and lets you
+use API transcription.
+
+### It says "ffprobe not found".
+
+Install FFmpeg and put `ffmpeg`/`ffprobe` on your PATH, then restart your shell.
+
+### Vision is skipped / "gateway blocks image input".
+
+Your gateway rejected image input; SVAF disables the vision layer and continues
+with transcript + OCR. Set a vision-capable `SVAF_VISION_MODEL` or use
+Anthropic-native.
+
+## 🤝 Contributing
+
+1. Fork the project
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+## 📄 License
+
+MIT — see [LICENSE](LICENSE).
+
+## 🙏 Acknowledgments
+
+- [FFmpeg](https://ffmpeg.org/) — decoding, keyframe scan, frame extraction
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — social/stream resolution
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) — local transcription
+- [RapidOCR](https://github.com/RapidAI/RapidOCR) — local on-screen text OCR
+- [Model Context Protocol](https://modelcontextprotocol.io/) — MCP server surface
+- [Dive-Agent](https://github.com/duclm1x1/Dive-Agent) — plugin host

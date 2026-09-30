@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""
+SVAF CLI — one entry point for every SVAF operation.
+
+This is the surface both humans and the Dive-Agent T4 tool call. Every
+sub-command prints a single JSON object on stdout (use ``--pretty`` for
+indented output) so it can be piped straight into an agent.
+
+Usage:
+  python svaf_cli.py ingest <url-or-path> [--output-dir DIR] [--skip-vision] [--force]
+  python svaf_cli.py summarize <svaf.json|source>
+  python svaf_cli.py search <svaf.json|source> <query> [--type all|visual|transcript|text] [--max 10]
+  python svaf_cli.py seek <svaf.json|source> <timestamp_ms>
+  python svaf_cli.py scenes <svaf.json|source>
+  python svaf_cli.py to-prompt <svaf.json|source>
+  python svaf_cli.py list
+  python svaf_cli.py info <svaf.json|source>
+
+Env:
+  SVAF_OUTPUT_DIR     Where .svaf.json files are written/read (default: <repo>/output)
+  SVAF_VISION_API_KEY / ANTHROPIC_API_KEY   Vision + transcription key
+  SVAF_VISION_BASE_URL   OpenAI-compatible gateway override
+  SVAF_VISION_MODEL      Vision model override
+"""
+
+import argparse
+import asyncio
+import contextlib
+import io
+import json
+import os
+import sys
+from pathlib import Path
+
+# Force UTF-8 output on Windows so non-ASCII transcripts/filenames don't crash.
+if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+
+# Make sibling modules (svaf_converter, svaf_reader, ...) importable.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+
+SVAF_DIR = Path(
+    os.environ.get("SVAF_OUTPUT_DIR", str(_HERE.parent / "output"))
+)
+SVAF_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ─── Helpers ──────────────────────────────────────────────────────────────────
+
+def _ms_to_str(ms: int) -> str:
+    s = ms // 1000
+    return f"{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}"
+
+
+def _slugify(text: str) -> str:
+    import re
+
+    text = re.sub(r"[^\w\s-]", "", text, flags=re.UNICODE)
+    text = re.sub(r"\s+", "_", text.strip())
+    return re.sub(r"[_-]{2,}", "_", text)[:80] + ".svaf.json"
+
+
+def _cache_path(input_str: str) -> Path | None:
+    """Find an existing .svaf.json for an input string, if any."""
+    direct = SVAF_DIR / _slugify(input_str)
+    if direct.exists():
+        return direct
+    for f in SVAF_DIR.glob("*.svaf.json"):
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            if doc.get("source", {}).get("input", "") == input_str:
+                return f
+        except Exception:
+            continue
+    return None
+
+
+def _load(path_or_source: str) -> tuple[dict, Path]:
+    """Load a SVAF document from an explicit .json path or a cached source."""
+    p = Path(path_or_source)
+    if p.suffix == ".json" and p.exists():
+        return json.loads(p.read_text(encoding="utf-8")), p
+    cached = _cache_path(path_or_source)
+    if cached:
+        return json.loads(cached.read_text(encoding="utf-8")), cached
+    raise FileNotFoundError(
+        f"No SVAF file found for '{path_or_source}'. Run `ingest` first."
+    )
+
+
+def _emit(obj, pretty: bool) -> None:
+    print(json.dumps(obj, indent=2 if pretty else None, ensure_ascii=False))
+
+
+# ─── Sub-commands ─────────────────────────────────────────────────────────────
+
+def cmd_ingest(args) -> int:
+    from svaf_converter import SVAFConverter
+
+    api_key = "" if args.skip_vision else (
+        os.environ.get("SVAF_VISION_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")
+    )
+    out_dir = args.output_dir or str(SVAF_DIR)
+
+    if not args.force:
+        cached = _cache_path(args.input)
+        if cached:
+            doc = json.loads(cached.read_text(encoding="utf-8"))
+            mf, src = doc.get("manifest", {}), doc.get("source", {})
+            _emit({
+                "status": "cached",
+                "svaf_path": str(cached),
+                "token_count": len(json.dumps(doc, ensure_ascii=False)) // 4,
+                "duration": _ms_to_str(src.get("duration_ms", 0)),
+                "total_events": mf.get("total_events", 0),
+                "scenes": mf.get("scenes", 0),
+                "language": mf.get("language_detected", "unknown"),
+                "has_transcript": mf.get("has_speech", False),
+                "has_visual": mf.get("has_visual_descriptions", False),
+            }, args.pretty)
+            return 0
+
+    converter = SVAFConverter(
+        input_str=args.input,
+        output_dir=out_dir,
+        api_key=api_key,
+    )
+    # The converter logs progress to stdout; keep stdout pure JSON for agents.
+    with contextlib.redirect_stdout(sys.stderr):
+        out_path = asyncio.run(converter.convert())
+    doc = json.loads(out_path.read_text(encoding="utf-8"))
+    mf, src = doc.get("manifest", {}), doc.get("source", {})
+    _emit({
+        "status": "success",
+        "svaf_path": str(out_path),
+        "token_count": len(json.dumps(doc, ensure_ascii=False)) // 4,
+        "duration": _ms_to_str(src.get("duration_ms", 0)),
+        "total_events": mf.get("total_events", 0),
+        "scenes": mf.get("scenes", 0),
+        "language": mf.get("language_detected", "unknown"),
+        "has_transcript": mf.get("has_speech", False),
+        "has_visual": mf.get("has_visual_descriptions", False),
+    }, args.pretty)
+    return 0
+
+
+def _format_event(evt: dict, index: int) -> str:
+    t, t_end = _ms_to_str(evt.get("t_start", 0)), _ms_to_str(evt.get("t_end", 0))
+    visual, audio, text = evt.get("visual") or {}, evt.get("audio") or {}, evt.get("text") or {}
+    lines = [f"[{t} → {t_end}] event #{index}  type={evt.get('type', '?')}"]
+    if visual.get("description"):
+        lines.append(f"  visual: {visual['description']}")
+    if visual.get("tags"):
+        lines.append(f"  tags: {', '.join(visual['tags'])}")
+    if audio.get("transcript"):
+        lines.append(f'  audio: "{audio["transcript"][:200]}"')
+    if text.get("onscreen"):
+        lines.append(f'  text: "{text["onscreen"][:220]}"')
+    return "\n".join(lines)
+
+
+def cmd_summarize(args) -> int:
+    doc, path = _load(args.svaf_path)
+    src, mf, events = doc.get("source", {}), doc.get("manifest", {}), doc.get("events", [])
+    scenes = [(i, e) for i, e in enumerate(events) if e.get("type") == "scene"]
+    _emit({
+        "svaf_path": str(path),
+        "source": src.get("input", "?"),
+        "duration": _ms_to_str(src.get("duration_ms", 0)),
+        "language": mf.get("language_detected", "?"),
+        "total_events": mf.get("total_events", 0),
+        "token_count": len(json.dumps(doc, ensure_ascii=False)) // 4,
+        "scenes": [{"index": i, "t_start": e.get("t_start"), "text": _format_event(e, i)} for i, e in scenes],
+    }, args.pretty)
+    return 0
+
+
+def cmd_search(args) -> int:
+    doc, path = _load(args.svaf_path)
+    events, query = doc.get("events", []), args.query.lower()
+    matches = []
+    for i, evt in enumerate(events):
+        visual, audio, text = evt.get("visual") or {}, evt.get("audio") or {}, evt.get("text") or {}
+        hits = []
+        if args.type in ("all", "visual"):
+            tags = [t.lower() for t in visual.get("tags", [])]
+            if query in visual.get("description", "").lower() or any(query in t for t in tags):
+                hits.append("visual")
+        if args.type in ("all", "transcript"):
+            if query in audio.get("transcript", "").lower():
+                hits.append("transcript")
+        if args.type in ("all", "text"):
+            onscreen = text.get("onscreen", "").lower()
+            visual_text = " ".join(visual.get("onscreen_text", [])).lower()
+            if query in onscreen or query in visual_text:
+                hits.append("text")
+        if hits:
+            matches.append({"index": i, "match": hits, "event": evt})
+            if len(matches) >= args.max:
+                break
+    _emit({
+        "svaf_path": str(path),
+        "query": args.query,
+        "search_type": args.type,
+        "count": len(matches),
+        "matches": matches,
+    }, args.pretty)
+    return 0
+
+
+def cmd_seek(args) -> int:
+    import bisect
+
+    doc, path = _load(args.svaf_path)
+    events = doc.get("events", [])
+    if not events:
+        _emit({"error": "SVAF file has no events."}, args.pretty)
+        return 2
+    index_times = [e.get("t_start", 0) for e in events]
+    i = max(0, min(bisect.bisect_right(index_times, args.timestamp_ms) - 1, len(events) - 1))
+    start, end = max(0, i - 1), min(len(events), i + 2)
+    _emit({
+        "svaf_path": str(path),
+        "timestamp": _ms_to_str(args.timestamp_ms),
+        "active_index": i,
+        "events": [{"index": j, "event": events[j], "active": j == i} for j in range(start, end)],
+    }, args.pretty)
+    return 0
+
+
+def cmd_scenes(args) -> int:
+    doc, path = _load(args.svaf_path)
+    events = doc.get("events", [])
+    scenes = [
+        {"n": n, "index": i, "t_start": e.get("t_start"), "t_end": e.get("t_end"),
+         "description": (e.get("visual") or {}).get("description", ""),
+         "tags": (e.get("visual") or {}).get("tags", []),
+         "has_audio": bool((e.get("audio") or {}).get("transcript", ""))}
+        for n, (i, e) in enumerate([(i, e) for i, e in enumerate(events) if e.get("type") == "scene"], start=1)
+    ]
+    _emit({"svaf_path": str(path), "count": len(scenes), "scenes": scenes}, args.pretty)
+    return 0
+
+
+def cmd_to_prompt(args) -> int:
+    """Emit the AI-ready <video_content> block (plain text, not JSON)."""
+    from svaf_reader import SVAFReader
+
+    doc, path = _load(args.svaf_path)
+    reader = SVAFReader(str(path))
+    block = reader.to_prompt()
+    if args.json:
+        _emit({"svaf_path": str(path), "prompt_block": block}, args.pretty)
+    else:
+        print(block)
+    return 0
+
+
+def cmd_list(args) -> int:
+    files = sorted(SVAF_DIR.glob("*.svaf.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+    out = []
+    for f in files:
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            src, mf = doc.get("source", {}), doc.get("manifest", {})
+            out.append({
+                "svaf_path": str(f),
+                "filename": f.name,
+                "source_input": src.get("input", "?"),
+                "duration": _ms_to_str(src.get("duration_ms", 0)),
+                "scenes": mf.get("scenes", 0),
+                "token_count": len(json.dumps(doc, ensure_ascii=False)) // 4,
+                "language": mf.get("language_detected", "unknown"),
+            })
+        except Exception:
+            out.append({"svaf_path": str(f), "error": "failed to parse"})
+    _emit({"output_dir": str(SVAF_DIR), "count": len(out), "files": out}, args.pretty)
+    return 0
+
+
+def cmd_info(args) -> int:
+    doc, path = _load(args.svaf_path)
+    _emit({"svaf_path": str(path), "source": doc.get("source", {}), "manifest": doc.get("manifest", {})}, args.pretty)
+    return 0
+
+
+# ─── Argument parsing ─────────────────────────────────────────────────────────
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="svaf", description="SVAF — Semantic Video Abstraction Format CLI")
+    p.add_argument("--pretty", action="store_true", help="Indent JSON output")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    ing = sub.add_parser("ingest", help="Convert a video URL/path into .svaf.json")
+    ing.add_argument("input")
+    ing.add_argument("--output-dir", default=None)
+    ing.add_argument("--skip-vision", action="store_true", help="Skip AI vision (transcript-only)")
+    ing.add_argument("--force", action="store_true", help="Re-convert even if cached")
+    ing.set_defaults(func=cmd_ingest)
+
+    for name, fn, extra in (
+        ("summarize", cmd_summarize, False),
+        ("scenes", cmd_scenes, False),
+        ("info", cmd_info, False),
+    ):
+        sp = sub.add_parser(name)
+        sp.add_argument("svaf_path")
+        sp.set_defaults(func=fn)
+
+    sp = sub.add_parser("search")
+    sp.add_argument("svaf_path")
+    sp.add_argument("query")
+    sp.add_argument("--type", choices=["all", "visual", "transcript", "text"], default="all")
+    sp.add_argument("--max", type=int, default=10)
+    sp.set_defaults(func=cmd_search)
+
+    sp = sub.add_parser("seek")
+    sp.add_argument("svaf_path")
+    sp.add_argument("timestamp_ms", type=int)
+    sp.set_defaults(func=cmd_seek)
+
+    sp = sub.add_parser("to-prompt")
+    sp.add_argument("svaf_path")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_to_prompt)
+
+    sp = sub.add_parser("list")
+    sp.set_defaults(func=cmd_list)
+
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except FileNotFoundError as e:
+        _emit({"status": "error", "error": str(e)}, getattr(args, "pretty", False))
+        return 2
+    except Exception as e:  # noqa: BLE001 - surface a typed JSON error for agents
+        _emit({"status": "error", "error": f"{type(e).__name__}: {e}"}, getattr(args, "pretty", False))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

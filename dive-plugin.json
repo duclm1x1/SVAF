@@ -1,0 +1,26 @@
+{
+  "manifest_schema": "dive.plugin-manifest/v3",
+  "id": "@dive/svaf-video-reader",
+  "role": "plugin",
+  "name": "SVAF Video Reader",
+  "version": "1.0.0",
+  "description": "Semantic Video Abstraction Format — convert any video URL or local file into a token-efficient .svaf.json the agent can summarize, search, seek, and embed in prompts.",
+  "category": "media",
+  "divecoreVersion": ">=29.20.0",
+  "permissions": [
+    "subprocess.spawn:python",
+    "fs.read",
+    "fs.write",
+    "net.egress:*"
+  ],
+  "entry": "dist/index.js",
+  "contributes": [
+    "dive.tools",
+    "dive.skills",
+    "dive.skill"
+  ],
+  "author": "duclm1x1",
+  "license": "MIT",
+  "autoEnable": true,
+  "tier": "T4_TOOL"
+}
