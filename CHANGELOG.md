@@ -4,8 +4,9 @@
 
 ### Fixed
 - **MCP server runs on the current MCP Python SDK** (`mcp>=2,<3`): ported
-  `FastMCP` to `MCPServer`, flattened all tool arguments, and made streamable
-  HTTP bind an explicit host/port (`/mcp` endpoint).
+  `FastMCP` to `MCPServer`, flattened all tool arguments, kept converter
+  progress off stdout so stdio framing stays valid, and made streamable HTTP
+  bind an explicit host/port (`/mcp` endpoint).
 - **Fresh install on Python 3.13**: replaced the unavailable
   `rapidocr_onnxruntime>=1.4.4` with `rapidocr>=3` + `onnxruntime`; the OCR
   layer now reads the RapidOCR 3 result object (`txts`/`scores`/`boxes`).
