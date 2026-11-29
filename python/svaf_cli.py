@@ -4,7 +4,8 @@ SVAF CLI — one entry point for every SVAF operation.
 
 This is the surface both humans and the Dive-Agent T4 tool call. Every
 sub-command prints a single JSON object on stdout (use ``--pretty`` for
-indented output) so it can be piped straight into an agent.
+indented output) so it can be piped straight into an agent. ``to-prompt``
+defaults to the plain ``<video_content>`` block; pass ``--json`` for JSON.
 
 Usage:
   python svaf_cli.py ingest <url-or-path> [--output-dir DIR] [--skip-vision] [--force]

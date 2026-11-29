@@ -98,6 +98,7 @@ the ingest/CLI/MCP round-trips. OCR assertions skip when `rapidocr` is absent.
 ### CLI (JSON out)
 
 Every command prints a single JSON object, so it pipes straight into an agent.
+(`to-prompt` prints the `<video_content>` block; add `--json` for JSON.)
 
 ```bash
 # Ingest a video (URL or local path) → .svaf.json
