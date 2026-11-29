@@ -41,7 +41,7 @@ ffprobe metadata (duration, codec, size)
 | Audio | `svaf_pipeline.run_audio_layer` | API transcription, else local | faster-whisper, then `whisper` CLI |
 | Scene | `svaf_pipeline.run_scene_layer` | ffprobe I-frame scan — no decode | ffmpeg `select(scene)` filter |
 | Vision | `svaf_pipeline.run_vision_layer` | 1 model call per keyframe | skipped without a key |
-| Text | `svaf_pipeline.run_text_layer` | local OCR, no API | RapidOCR → pytesseract → off |
+| Text | `svaf_pipeline.run_text_layer` | local OCR, no API | RapidOCR 3 (onnxruntime) → pytesseract → off |
 
 Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 (`SVAF_VISION_BASE_URL` → `/chat/completions`), then Anthropic-native
@@ -75,7 +75,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_reader.py` | Query interface: `seek`, `search`, `summarize`, `to_prompt` |
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
-| `python/svaf_mcp_server.py` | MCP server exposing 7 tools |
+| `python/svaf_mcp_server.py` | MCP server exposing 7 tools (MCP SDK 2.x) |
 
 ## Token economics
 

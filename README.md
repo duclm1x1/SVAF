@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.0.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v1.0.1-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -37,7 +37,7 @@
 - **Three fused layers** — audio transcript (Whisper), scene/I-frame scan (no full decode), and on-screen text OCR + optional vision.
 - **Any source** — `facebook`, `youtube`, `tiktok`, `twitter/x`, `instagram`, `reddit`, `vimeo`, HLS `.m3u8`, DASH `.mpd`, direct HTTP, and 11 local container formats.
 - **Token economics built in** — a 45-minute episode collapses from ~2.7M tokens to ~25k.
-- **Three surfaces, one engine** — a plain **CLI**, a **Python API**, an **MCP server**, and a native **Dive-Agent plugin** (T4 tools + T1 skill).
+- **Every surface, one engine** — a plain **CLI**, a **Python API**, an **MCP server**, and a native **Dive-Agent plugin** (T4 tools + T1 skill).
 - **Provider-agnostic vision** — route AI frame analysis through any OpenAI-compatible gateway or Anthropic-native endpoint; works with **no API key** (transcript + OCR only).
 - **Offline-first** — local `faster-whisper` transcription and local OCR (`rapidocr`/`tesseract`) with graceful fallbacks at every layer.
 - **Cache-aware** — ingest once, then query the same `.svaf.json` from any surface.
@@ -53,12 +53,26 @@
 
 ## 📥 Installation
 
-**Requirements:** Python 3.10+, and `ffmpeg` + `ffprobe` on your PATH.
+**Requirements:** Python 3.10+ (verified on 3.13), and `ffmpeg` + `ffprobe` on
+your PATH.
 
 ```bash
 git clone https://github.com/duclm1x1/SVAF.git
 cd SVAF
+
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# macOS / Linux:
+# source .venv/bin/activate
+
 pip install -r requirements.txt
+```
+
+For the MCP server, also install its dependencies:
+
+```bash
+pip install -r requirements_mcp.txt
 ```
 
 Optional API keys (for AI vision + API transcription) go in a `.env` — copy
@@ -68,6 +82,16 @@ transcription + OCR.
 ```bash
 cp .env.example .env      # then fill in SVAF_VISION_API_KEY / ANTHROPIC_API_KEY
 ```
+
+### Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+Tests need `ffmpeg`/`ffprobe`; the 27 KB fixture in `test/fixtures/` is used for
+the ingest/CLI/MCP round-trips. OCR assertions skip when `rapidocr` is absent.
 
 ## 🚀 Usage
 
@@ -94,6 +118,9 @@ python python/svaf_cli.py list
 ### Python API
 
 ```python
+import sys
+sys.path.insert(0, "python")       # or run from the python/ directory
+
 from svaf_reader import SVAFReader
 
 r = SVAFReader(r"output/episode.svaf.json")
@@ -108,15 +135,18 @@ print(r.search_text("TDEE"))          # Events with visible on-screen text/UI
 
 ### MCP server
 
+The server targets the MCP Python SDK 2.x and works with any MCP client.
+
 ```bash
 pip install -r requirements_mcp.txt
 python python/svaf_mcp_server.py                 # stdio  (Claude Desktop, agents)
-python python/svaf_mcp_server.py --http          # HTTP on port 8090
+python python/svaf_mcp_server.py --http          # streamable HTTP on :8090/mcp
+python python/svaf_mcp_server.py --http --port 9000
 ```
 
-Wire it into Claude Desktop / Cursor / Cline with
+Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-Seven tools are exposed — see [docs/MCP.md](docs/MCP.md).
+Seven tools are exposed with flat arguments — see [docs/MCP.md](docs/MCP.md).
 
 ### Dive-Agent plugin
 
@@ -160,7 +190,7 @@ SVAF/
 │   ├── svaf_reader.py        # query interface
 │   ├── online_reader.py      # URL detection + yt-dlp + ffprobe
 │   ├── svaf_cli.py           # unified JSON CLI (used by the Dive tools)
-│   └── svaf_mcp_server.py    # MCP server (7 tools)
+│   └── svaf_mcp_server.py    # MCP server (7 tools, stdio + streamable HTTP)
 ├── src/                      # Dive-Agent plugin (TypeScript)
 │   ├── index.ts              # DivePlugin default export
 │   ├── apply.ts              # registers tools + skill
@@ -168,7 +198,9 @@ SVAF/
 │   ├── skill.ts              # T1 skill contribution
 │   └── python-runner.ts      # spawns svaf_cli.py
 ├── skills/svaf-video-reader/SKILL.md
+├── test/                     # pytest suite + fixture video
 ├── dive-plugin.json          # Dive-Agent plugin manifest (V3)
+├── CHANGELOG.md
 └── docs/ · examples/
 ```
 
@@ -184,6 +216,8 @@ All configuration is environment variables (see [`.env.example`](.env.example)):
 | `SVAF_VISION_API_KEY` / `ANTHROPIC_API_KEY` | Vision + transcription key | — |
 | `SVAF_VISION_MODEL` | Vision model | `claude-haiku-4-5-20251001` |
 | `SVAF_TRANSCRIBE_MODEL` | API transcription model | `gpt-4o-mini-transcribe` |
+| `SVAF_MCP_TRANSPORT` | `stdio` or `http` | `stdio` |
+| `SVAF_MCP_HOST` / `SVAF_MCP_PORT` | HTTP bind host / port | `127.0.0.1` / `8090` |
 | `ANTHROPIC_BASE_URL` | Anthropic-native endpoint override | `api.anthropic.com` |
 
 ## ❓ FAQ

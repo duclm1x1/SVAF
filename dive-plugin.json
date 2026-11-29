@@ -3,7 +3,7 @@
   "id": "@dive/svaf-video-reader",
   "role": "plugin",
   "name": "SVAF Video Reader",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Semantic Video Abstraction Format — convert any video URL or local file into a token-efficient .svaf.json the agent can summarize, search, seek, and embed in prompts.",
   "category": "media",
   "divecoreVersion": ">=29.20.0",

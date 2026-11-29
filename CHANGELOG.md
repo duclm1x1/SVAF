@@ -1,0 +1,31 @@
+# Changelog
+
+## 1.0.1 — 2026-11-30
+
+### Fixed
+- **MCP server runs on the current MCP Python SDK** (`mcp>=2,<3`): ported
+  `FastMCP` to `MCPServer`, flattened all tool arguments, and made streamable
+  HTTP bind an explicit host/port (`/mcp` endpoint).
+- **Fresh install on Python 3.13**: replaced the unavailable
+  `rapidocr_onnxruntime>=1.4.4` with `rapidocr>=3` + `onnxruntime`; the OCR
+  layer now reads the RapidOCR 3 result object (`txts`/`scores`/`boxes`).
+- **Cache identity**: a cached `.svaf.json` is found by source path/URL across
+  relative paths and custom output directories; two videos with the same
+  filename no longer overwrite each other.
+- **Transcript fusion**: a speech chunk is assigned to the scene where it starts
+  instead of being duplicated in both adjacent scenes.
+
+### Added
+- `pytest` suite covering the reader, fusion, OCR adapter, CLI ingest/cache/
+  query round-trip, MCP tool schemas and a real stdio/HTTP MCP client.
+- `test/fixtures/svaf_test.mp4` (27 KB) for offline end-to-end tests.
+- `requirements-dev.txt` and GitHub Actions CI on Python 3.11/3.13.
+
+### Docs
+- README quickstart with a virtualenv, tests, MCP 2.x usage and config table.
+- `docs/MCP.md` documents flat tool arguments, stdio, streamable HTTP and the
+  loopback-only default.
+
+## 1.0.0 — 2026-09-30
+
+- Initial public version: CLI, Python API, MCP server, Dive-Agent plugin.
