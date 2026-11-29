@@ -54,6 +54,14 @@ def test_search_text_matches_onscreen_text(svaf_file):
     assert reader.search_text("missing") == []
 
 
+def test_search_text_matches_vision_onscreen_text(svaf_file):
+    reader = SVAFReader(str(svaf_file))
+
+    matches = reader.search_text("hero card")
+    assert len(matches) == 1
+    assert matches[0]["t_start"] == 0
+
+
 def test_summarize_and_to_prompt_include_content(svaf_file):
     reader = SVAFReader(str(svaf_file))
 

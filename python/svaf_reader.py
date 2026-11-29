@@ -82,10 +82,13 @@ class SVAFReader:
     def search_text(self, keyword: str) -> list[dict]:
         """Find all events whose on-screen OCR/vision text contains keyword."""
         kw = keyword.lower()
-        return [
-            e for e in self._events
-            if e.get("text") and kw in e["text"].get("onscreen", "").lower()
-        ]
+        matches = []
+        for event in self._events:
+            text = (event.get("text") or {}).get("onscreen", "").lower()
+            visual_text = (event.get("visual") or {}).get("onscreen_text", []) or []
+            if kw in text or any(kw in item.lower() for item in visual_text):
+                matches.append(event)
+        return matches
 
     def scenes(self) -> list[dict]:
         """Return all scene-type events."""

@@ -46,6 +46,7 @@ def svaf_doc() -> dict:
                     "description": "A presenter holds a product.",
                     "tags": ["studio", "product"],
                     "motion_intensity": 0.2,
+                    "onscreen_text": ["HERO CARD"],
                 },
                 "audio": {"transcript": "hello hero, meet the product"},
                 "text": {"onscreen": "TDEE 2000"},
