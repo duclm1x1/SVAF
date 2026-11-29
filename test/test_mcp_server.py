@@ -95,3 +95,27 @@ def test_mcp_ingest_and_query_round_trip(tmp_path, monkeypatch, sample_video):
     assert "Total scenes: 5" in scenes
     assert prompt.startswith("<video_content>")
     assert str(svaf_mcp_server.SVAF_DIR) in cached or "svaf_path" in cached
+
+@needs_ffmpeg
+def test_ingest_keeps_stdout_clean_for_stdio_transport(
+    tmp_path, monkeypatch, capsys, sample_video
+):
+    monkeypatch.setattr(svaf_mcp_server, "SVAF_DIR", tmp_path)
+
+    async def scenario():
+        async with Client(svaf_mcp_server.mcp) as client:
+            result = await client.call_tool(
+                "svaf_ingest_video",
+                {
+                    "input": str(sample_video.resolve()),
+                    "output_dir": str(tmp_path),
+                    "skip_vision": True,
+                },
+            )
+            return _text(result)
+
+    payload = _run(scenario())
+    captured = capsys.readouterr()
+
+    assert json.loads(payload)["status"] == "success"
+    assert captured.out == ""

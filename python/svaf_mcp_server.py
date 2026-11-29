@@ -21,6 +21,7 @@ Env vars:
   SVAF_MCP_PORT                              HTTP port (default 8090)
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -213,7 +214,8 @@ async def svaf_ingest_video(
             vision_model=VISION_MODEL,
             api_key=api_key,
         )
-        out_path = await converter.convert()
+        with contextlib.redirect_stdout(sys.stderr):
+            out_path = await converter.convert()
         doc = json.loads(out_path.read_text(encoding="utf-8"))
         mf = doc.get("manifest", {})
         src = doc.get("source", {})
