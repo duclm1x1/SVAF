@@ -325,7 +325,7 @@ def _read_text_sync(ffmpeg_input: str, scene_timestamps: list[int]) -> list[Text
 
     engine = _get_ocr_engine()
     if engine is None:
-        print("[SVAF][text] No local OCR engine found. Install rapidocr_onnxruntime or pytesseract+tesseract.")
+        print("[SVAF][text] No local OCR engine found. Install rapidocr (requirements.txt) or pytesseract+tesseract.")
         return []
 
     observations: list[TextObservation] = []
