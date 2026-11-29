@@ -12,7 +12,10 @@
   layer now reads the RapidOCR 3 result object (`txts`/`scores`/`boxes`).
 - **Cache identity**: a cached `.svaf.json` is found by source path/URL across
   relative paths and custom output directories; two videos with the same
-  filename no longer overwrite each other.
+  filename no longer overwrite each other. Cache reads ignore malformed or
+  truncated documents, and writes are atomic.
+- **`--skip-vision` is honoured even when an API key is present** in the
+  environment; the explicit opt-out no longer falls through to the vision API.
 - **Transcript fusion**: a speech chunk is assigned to the scene where it starts
   instead of being duplicated in both adjacent scenes.
 
