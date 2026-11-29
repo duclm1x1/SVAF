@@ -365,8 +365,8 @@ def _get_ocr_engine():
         return _OCR_ENGINE_CACHE
 
     try:
-        from rapidocr_onnxruntime import RapidOCR
-        _OCR_ENGINE_CACHE = ("rapidocr_onnxruntime", RapidOCR())
+        from rapidocr import RapidOCR
+        _OCR_ENGINE_CACHE = ("rapidocr", RapidOCR())
         return _OCR_ENGINE_CACHE
     except Exception:
         pass
@@ -383,30 +383,43 @@ def _ocr_frame(frame_path: str, t_ms: int, engine) -> list[TextObservation]:
     engine_name, engine_obj = engine
     observations: list[TextObservation] = []
 
-    if engine_name == "rapidocr_onnxruntime":
+    if engine_name == "rapidocr":
         try:
-            result, _ = engine_obj(frame_path)
+            result = engine_obj(frame_path)
         except Exception as e:
             print(f"[SVAF][text] RapidOCR failed at {t_ms}ms: {e}")
             return []
-        if not result:
+        if result is None:
             return []
-        for item in result:
-            if len(item) < 3:
-                continue
-            bbox, text, score = item[0], str(item[1]).strip(), item[2]
+
+        texts = getattr(result, "txts", None) or ()
+        scores = getattr(result, "scores", None) or ()
+        boxes = getattr(result, "boxes", None)
+        if boxes is None:
+            box_rows = []
+        elif hasattr(boxes, "tolist"):
+            box_rows = boxes.tolist()
+        else:
+            box_rows = list(boxes)
+
+        for i, raw_text in enumerate(texts):
+            text = str(raw_text).strip()
             try:
-                confidence = float(score)
-            except (TypeError, ValueError):
+                confidence = float(scores[i])
+            except (TypeError, ValueError, IndexError):
                 confidence = 0.0
-            if _should_keep_ocr_text(text, confidence):
-                observations.append(TextObservation(
-                    t_ms=t_ms,
-                    text=text,
-                    confidence=confidence,
-                    engine=engine_name,
-                    bbox=bbox,
-                ))
+            if not _should_keep_ocr_text(text, confidence):
+                continue
+            bbox = box_rows[i] if i < len(box_rows) else None
+            if hasattr(bbox, "tolist"):
+                bbox = bbox.tolist()
+            observations.append(TextObservation(
+                t_ms=t_ms,
+                text=text,
+                confidence=confidence,
+                engine=engine_name,
+                bbox=bbox,
+            ))
         return observations
 
     if engine_name == "pytesseract":
