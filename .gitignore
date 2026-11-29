@@ -31,3 +31,6 @@ Thumbs.db
 *.log
 tmp/
 .tmp*
+.superpowers/
+.git-work/
+.pip-core.log

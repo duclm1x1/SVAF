@@ -684,7 +684,7 @@ def fuse_layers(
         t_end = scene_timestamps[i + 1] if i + 1 < len(scene_timestamps) else duration_ms
         fa = frame_by_t.get(t_start)
 
-        scene_audio = [c for c in transcript_chunks if c.t_start < t_end and c.t_end > t_start]
+        scene_audio = [c for c in transcript_chunks if t_start <= c.t_start < t_end]
         combined_text = " ".join(c.text for c in scene_audio).strip()
 
         visual_data = None
