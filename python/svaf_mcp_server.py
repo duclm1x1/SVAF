@@ -167,11 +167,10 @@ async def svaf_ingest_video(
       - Episode 45min:    ~2.7M raw → ~25k SVAF (99%+ reduction)
 
     Args:
-        params (IngestInput):
-            - input (str): Video URL or local file path
-            - output_dir (str, optional): Output directory for .svaf.json
-            - skip_vision (bool): Skip vision layer for speed (default: False)
-            - force_reingest (bool): Re-convert even if cached (default: False)
+        input (str): Video URL or local file path to ingest.
+        output_dir (str, optional): Output directory for .svaf.json.
+        skip_vision (bool): Skip vision layer for speed (default: False).
+        force_reingest (bool): Re-convert even if cached (default: False).
 
     Returns:
         str: JSON with svaf_path, token_count, duration, scene_count, and a brief summary.
@@ -355,11 +354,10 @@ async def svaf_search_video(
     transcript text (e.g. 'calo', 'giá tiền', 'hero') depending on search_type.
 
     Args:
-        params (SearchInput):
-            - svaf_path (str): Path to .svaf.json or previously-ingested video URL/path
-            - query (str): Keyword to search for
-            - search_type (str): 'all' | 'visual' | 'transcript' (default: 'all')
-            - max_results (int): Max events to return (default: 10, max: 50)
+        svaf_path (str): Path to .svaf.json or previously-ingested video URL/path.
+        query (str): Keyword to search for.
+        search_type (str): 'all' | 'visual' | 'transcript' | 'text' (default: 'all').
+        max_results (int): Max events to return (default: 10, max: 50).
 
     Returns:
         str: Matching events with timestamps, descriptions, and matching context.
@@ -469,9 +467,8 @@ async def svaf_seek_video(
     Also includes neighboring events for context.
 
     Args:
-        params (SeekInput):
-            - svaf_path (str): Path to .svaf.json or previously-ingested video URL/path
-            - timestamp_ms (int): Timestamp in milliseconds (e.g. 60000 = 1 minute)
+        svaf_path (str): Path to .svaf.json or previously-ingested video URL/path.
+        timestamp_ms (int): Timestamp in milliseconds (e.g. 60000 = 1 minute).
 
     Returns:
         str: Event at the given timestamp plus 1 event before and after for context.
@@ -543,8 +540,7 @@ async def svaf_list_scenes(
     or deciding which part of a video to seek into.
 
     Args:
-        params (SvafFileInput):
-            - svaf_path (str): Path to .svaf.json or previously-ingested video URL/path
+        svaf_path (str): Path to .svaf.json or previously-ingested video URL/path.
 
     Returns:
         str: Numbered list of scenes with timestamps, tags, and short descriptions.
@@ -613,8 +609,7 @@ async def svaf_to_prompt(
     at minimum token cost.
 
     Args:
-        params (SvafFileInput):
-            - svaf_path (str): Path to .svaf.json or previously-ingested video URL/path
+        svaf_path (str): Path to .svaf.json or previously-ingested video URL/path.
 
     Returns:
         str: <video_content>...</video_content> block ready to embed in prompts.

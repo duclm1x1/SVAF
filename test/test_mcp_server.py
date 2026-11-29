@@ -52,6 +52,8 @@ def test_lists_seven_flat_tool_schemas():
     }
     assert "params" not in by_name["svaf_ingest_video"].input_schema["properties"]
     assert by_name["svaf_ingest_video"].input_schema["required"] == ["input"]
+    for tool in tools:
+        assert "params (" not in (tool.description or "")
 
 
 @needs_ffmpeg

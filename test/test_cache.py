@@ -74,3 +74,47 @@ def test_cli_reuses_cache_with_custom_output_dir(tmp_path, monkeypatch, capsys, 
     second = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert second["status"] == "cached"
     assert second["svaf_path"] == first["svaf_path"]
+
+def test_truncated_json_is_not_a_cache_hit(tmp_path, sample_video):
+    (tmp_path / "svaf_test.svaf.json").write_text("{", encoding="utf-8")
+
+    assert find_cached_svaf(str(sample_video), output_dir=tmp_path) is None
+
+
+def test_non_object_json_is_not_a_cache_hit(tmp_path, sample_video):
+    (tmp_path / "svaf_test.svaf.json").write_text("[]", encoding="utf-8")
+
+    assert find_cached_svaf(str(sample_video), output_dir=tmp_path) is None
+
+
+def test_null_source_is_not_a_cache_hit(tmp_path, sample_video):
+    (tmp_path / "svaf_test.svaf.json").write_text('{"source": null}', encoding="utf-8")
+
+    assert find_cached_svaf(str(sample_video), output_dir=tmp_path) is None
+
+
+def test_bad_candidate_does_not_hide_a_good_one(tmp_path, sample_video):
+    (tmp_path / "a.svaf.json").write_text("[]", encoding="utf-8")
+    _write_doc(tmp_path / "b.svaf.json", str(sample_video.resolve()))
+
+    assert find_cached_svaf(str(sample_video), output_dir=tmp_path) == tmp_path / "b.svaf.json"
+
+
+@needs_ffmpeg
+def test_cli_ingest_survives_a_corrupt_cache(tmp_path, monkeypatch, capsys, sample_video):
+    monkeypatch.setattr(svaf_cli, "SVAF_DIR", tmp_path)
+    (tmp_path / "broken.svaf.json").write_text("[]", encoding="utf-8")
+
+    code = svaf_cli.main(
+        [
+            "ingest",
+            str(sample_video),
+            "--skip-vision",
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+    result = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+    assert code == 0
+    assert result["status"] == "success"

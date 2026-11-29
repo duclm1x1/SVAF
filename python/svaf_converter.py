@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 
 # Force UTF-8 output on Windows so Vietnamese filenames don't crash print()
 if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
@@ -70,11 +71,18 @@ def _normalize_source(value: str) -> str:
 
 
 def _read_source(path: Path) -> Optional[str]:
+    """Return source.input for a valid SVAF document, else None."""
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return None
-    return doc.get("source", {}).get("input") or None
+    if not isinstance(doc, dict):
+        return None
+    source = doc.get("source")
+    if not isinstance(source, dict):
+        return None
+    value = source.get("input")
+    return value if isinstance(value, str) and value else None
 
 
 def find_cached_svaf(input_str: str, output_dir: str | Path | None = None) -> Optional[Path]:
@@ -85,7 +93,7 @@ def find_cached_svaf(input_str: str, output_dir: str | Path | None = None) -> Op
     direct = base / _auto_output_name(input_str)
     if direct.exists():
         stored = _read_source(direct)
-        if stored is None or _normalize_source(stored) == wanted:
+        if stored and _normalize_source(stored) == wanted:
             return direct
 
     try:
@@ -104,11 +112,28 @@ def _collision_free_path(out_path: Path, input_str: str) -> Path:
     if not out_path.exists():
         return out_path
     stored = _read_source(out_path)
-    if stored is None or _normalize_source(stored) == _normalize_source(input_str):
+    if stored and _normalize_source(stored) == _normalize_source(input_str):
         return out_path
     digest = hashlib.sha1(input_str.encode("utf-8")).hexdigest()[:8]
     base = out_path.name.removesuffix(".svaf.json")
     return out_path.with_name(f"{base}_{digest}.svaf.json")
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """Write JSON through a same-directory temp file, then replace atomically."""
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 class SVAFConverter:
@@ -123,7 +148,9 @@ class SVAFConverter:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.vision_model = vision_model
-        self.api_key = api_key or os.environ.get("SVAF_VISION_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")
+        if api_key is None:
+            api_key = os.environ.get("SVAF_VISION_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")
+        self.api_key = api_key
 
     async def convert(self) -> Path:
         from online_reader import detect_type, get_ffmpeg_input, get_video_info
@@ -215,9 +242,9 @@ class SVAFConverter:
         # Write output
         out_name = _auto_output_name(self.input_str)
         out_path = _collision_free_path(self.output_dir / out_name, self.input_str)
-        out_path.write_text(
+        _write_text_atomic(
+            out_path,
             json.dumps(svaf_doc, ensure_ascii=False, indent=2),
-            encoding="utf-8",
         )
 
         token_estimate = len(json.dumps(svaf_doc, ensure_ascii=False)) // 4
