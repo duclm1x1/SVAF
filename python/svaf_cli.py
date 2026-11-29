@@ -55,27 +55,11 @@ def _ms_to_str(ms: int) -> str:
     return f"{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}"
 
 
-def _slugify(text: str) -> str:
-    import re
-
-    text = re.sub(r"[^\w\s-]", "", text, flags=re.UNICODE)
-    text = re.sub(r"\s+", "_", text.strip())
-    return re.sub(r"[_-]{2,}", "_", text)[:80] + ".svaf.json"
-
-
-def _cache_path(input_str: str) -> Path | None:
+def _cache_path(input_str: str, output_dir: str | Path | None = None) -> Path | None:
     """Find an existing .svaf.json for an input string, if any."""
-    direct = SVAF_DIR / _slugify(input_str)
-    if direct.exists():
-        return direct
-    for f in SVAF_DIR.glob("*.svaf.json"):
-        try:
-            doc = json.loads(f.read_text(encoding="utf-8"))
-            if doc.get("source", {}).get("input", "") == input_str:
-                return f
-        except Exception:
-            continue
-    return None
+    from svaf_converter import find_cached_svaf
+
+    return find_cached_svaf(input_str, output_dir or SVAF_DIR)
 
 
 def _load(path_or_source: str) -> tuple[dict, Path]:
@@ -106,7 +90,7 @@ def cmd_ingest(args) -> int:
     out_dir = args.output_dir or str(SVAF_DIR)
 
     if not args.force:
-        cached = _cache_path(args.input)
+        cached = _cache_path(args.input, out_dir)
         if cached:
             doc = json.loads(cached.read_text(encoding="utf-8"))
             mf, src = doc.get("manifest", {}), doc.get("source", {})

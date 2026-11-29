@@ -63,25 +63,11 @@ def _ms_to_str(ms: int) -> str:
 
 def _url_to_cache_path(input_str: str) -> Optional[Path]:
     """Find existing .svaf.json in cache for a given input string."""
-    # Exact name match
-    import re, urllib.parse
-    text = input_str
-    text = re.sub(r"[^\w\s-]", "", text, flags=re.UNICODE)
-    text = re.sub(r"\s+", "_", text.strip())
-    slug = re.sub(r"[_-]{2,}", "_", text)[:80] + ".svaf.json"
-    direct = SVAF_DIR / slug
-    if direct.exists():
-        return direct
+    if str(Path(__file__).parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).parent))
+    from svaf_converter import find_cached_svaf
 
-    # Hash-based fallback: search all .svaf.json files for matching source.input
-    for f in SVAF_DIR.glob("*.svaf.json"):
-        try:
-            doc = json.loads(f.read_text(encoding="utf-8"))
-            if doc.get("source", {}).get("input", "") == input_str:
-                return f
-        except Exception:
-            pass
-    return None
+    return find_cached_svaf(input_str, SVAF_DIR)
 
 
 def _load_svaf(path_or_url: str) -> tuple[dict, Path]:

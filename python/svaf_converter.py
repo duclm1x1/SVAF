@@ -12,6 +12,7 @@ Examples:
 """
 
 import asyncio
+import hashlib
 import io
 import json
 import os
@@ -50,12 +51,64 @@ def _slug(text: str) -> str:
 def _auto_output_name(input_str: str) -> str:
     if input_str.startswith(("http://", "https://")):
         parsed = urlparse(input_str)
-        domain = parsed.netloc.lstrip("www.").split(".")[0]
+        domain = parsed.netloc.removeprefix("www.").split(".")[0]
         path_part = parsed.path.strip("/").replace("/", "_")
         name = f"{domain}_{path_part}" if path_part else domain
     else:
         name = Path(input_str).stem
     return _slug(name) + ".svaf.json"
+
+
+def _normalize_source(value: str) -> str:
+    """Identity for cache matching: URLs verbatim, local paths absolute."""
+    if value.startswith(("http://", "https://")):
+        return value.rstrip("/")
+    try:
+        return os.path.normcase(os.path.abspath(value))
+    except OSError:
+        return value
+
+
+def _read_source(path: Path) -> Optional[str]:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return doc.get("source", {}).get("input") or None
+
+
+def find_cached_svaf(input_str: str, output_dir: str | Path | None = None) -> Optional[Path]:
+    """Return an existing .svaf.json for this source, if one is cached."""
+    base = Path(output_dir) if output_dir else Path(DEFAULT_OUTPUT_DIR)
+    wanted = _normalize_source(input_str)
+
+    direct = base / _auto_output_name(input_str)
+    if direct.exists():
+        stored = _read_source(direct)
+        if stored is None or _normalize_source(stored) == wanted:
+            return direct
+
+    try:
+        candidates = sorted(base.glob("*.svaf.json"))
+    except OSError:
+        return None
+    for candidate in candidates:
+        stored = _read_source(candidate)
+        if stored and _normalize_source(stored) == wanted:
+            return candidate
+    return None
+
+
+def _collision_free_path(out_path: Path, input_str: str) -> Path:
+    """Keep two different videos with the same stem from overwriting each other."""
+    if not out_path.exists():
+        return out_path
+    stored = _read_source(out_path)
+    if stored is None or _normalize_source(stored) == _normalize_source(input_str):
+        return out_path
+    digest = hashlib.sha1(input_str.encode("utf-8")).hexdigest()[:8]
+    base = out_path.name.removesuffix(".svaf.json")
+    return out_path.with_name(f"{base}_{digest}.svaf.json")
 
 
 class SVAFConverter:
@@ -161,7 +214,7 @@ class SVAFConverter:
 
         # Write output
         out_name = _auto_output_name(self.input_str)
-        out_path = self.output_dir / out_name
+        out_path = _collision_free_path(self.output_dir / out_name, self.input_str)
         out_path.write_text(
             json.dumps(svaf_doc, ensure_ascii=False, indent=2),
             encoding="utf-8",
