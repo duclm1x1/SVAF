@@ -1,0 +1,97 @@
+import asyncio
+import json
+import shutil
+
+import pytest
+from mcp.client import Client
+
+import svaf_mcp_server
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not on PATH")
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+def _text(result) -> str:
+    assert result.is_error is False
+    return result.content[0].text
+
+
+def test_lists_seven_flat_tool_schemas():
+    async def scenario():
+        async with Client(svaf_mcp_server.mcp) as client:
+            return await client.list_tools()
+
+    tools = _run(scenario()).tools
+    names = {tool.name for tool in tools}
+
+    assert names == {
+        "svaf_ingest_video",
+        "svaf_summarize_video",
+        "svaf_search_video",
+        "svaf_seek_video",
+        "svaf_list_scenes",
+        "svaf_to_prompt",
+        "svaf_list_cached",
+    }
+
+    by_name = {tool.name: tool for tool in tools}
+    assert set(by_name["svaf_ingest_video"].input_schema["properties"]) == {
+        "input",
+        "output_dir",
+        "skip_vision",
+        "force_reingest",
+    }
+    assert set(by_name["svaf_search_video"].input_schema["properties"]) == {
+        "svaf_path",
+        "query",
+        "search_type",
+        "max_results",
+    }
+    assert "params" not in by_name["svaf_ingest_video"].input_schema["properties"]
+    assert by_name["svaf_ingest_video"].input_schema["required"] == ["input"]
+
+
+@needs_ffmpeg
+def test_mcp_ingest_and_query_round_trip(tmp_path, monkeypatch, sample_video):
+    monkeypatch.setattr(svaf_mcp_server, "SVAF_DIR", tmp_path)
+
+    async def scenario():
+        async with Client(svaf_mcp_server.mcp) as client:
+            ingest = await client.call_tool(
+                "svaf_ingest_video",
+                {
+                    "input": str(sample_video.resolve()),
+                    "output_dir": str(tmp_path),
+                    "skip_vision": True,
+                },
+            )
+            ingest_doc = json.loads(_text(ingest))
+            svaf_path = ingest_doc["svaf_path"]
+
+            summary = _text(await client.call_tool(
+                "svaf_summarize_video", {"svaf_path": svaf_path}
+            ))
+            seek = _text(await client.call_tool(
+                "svaf_seek_video", {"svaf_path": svaf_path, "timestamp_ms": 4500}
+            ))
+            scenes = _text(await client.call_tool(
+                "svaf_list_scenes", {"svaf_path": svaf_path}
+            ))
+            prompt = _text(await client.call_tool(
+                "svaf_to_prompt", {"svaf_path": svaf_path}
+            ))
+            cached = _text(await client.call_tool("svaf_list_cached", {}))
+            return ingest_doc, summary, seek, scenes, prompt, cached
+
+    ingest_doc, summary, seek, scenes, prompt, cached = _run(scenario())
+
+    assert ingest_doc["status"] == "success"
+    assert ingest_doc["scenes"] == 5
+    assert "Duration: 00:00:09" in summary
+    assert "Active event: #2" in seek
+    assert "Total scenes: 5" in scenes
+    assert prompt.startswith("<video_content>")
+    assert str(svaf_mcp_server.SVAF_DIR) in cached or "svaf_path" in cached

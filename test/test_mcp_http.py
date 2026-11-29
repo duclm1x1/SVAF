@@ -1,0 +1,72 @@
+import asyncio
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from mcp.client import Client
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVER = ROOT / "python" / "svaf_mcp_server.py"
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _wait_for_port(port: int, process: subprocess.Popen, timeout: float = 15.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            _, stderr = process.communicate(timeout=5)
+            pytest.fail(f"MCP HTTP server exited early:\n{stderr}")
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.25)
+            if sock.connect_ex(("127.0.0.1", port)) == 0:
+                return
+        time.sleep(0.1)
+    pytest.fail(f"MCP HTTP server did not listen on port {port} within {timeout}s")
+
+
+def test_streamable_http_serves_the_same_seven_tools():
+    port = _free_port()
+    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    process = subprocess.Popen(
+        [sys.executable, str(SERVER), "--http", "--port", str(port)],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    try:
+        _wait_for_port(port, process)
+
+        async def scenario():
+            async with Client(f"http://127.0.0.1:{port}/mcp") as client:
+                return await client.list_tools()
+
+        tools = asyncio.run(scenario()).tools
+        assert len(tools) == 7
+        assert {tool.name for tool in tools} == {
+            "svaf_ingest_video",
+            "svaf_summarize_video",
+            "svaf_search_video",
+            "svaf_seek_video",
+            "svaf_list_scenes",
+            "svaf_to_prompt",
+            "svaf_list_cached",
+        }
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)

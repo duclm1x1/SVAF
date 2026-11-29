@@ -4,30 +4,32 @@ Exposes SVAF video reading capabilities as MCP tools for any AI agent.
 
 Transport:
   stdio  (default) — for Claude Desktop, local integrations
-  http   — for remote deployment (set SVAF_MCP_TRANSPORT=http)
+  http   — streamable HTTP for remote deployment
 
 Usage:
-  python svaf_mcp_server.py              # stdio mode
-  python svaf_mcp_server.py --http       # HTTP mode on port 8090
+  python svaf_mcp_server.py                  # stdio mode
+  python svaf_mcp_server.py --http           # HTTP mode on port 8090
+  python svaf_mcp_server.py --http --port 9000
 
 Env vars:
   ANTHROPIC_API_KEY / SVAF_VISION_API_KEY   Vision + transcription key
   SVAF_VISION_BASE_URL                       OpenAI-compat gateway override
   SVAF_VISION_MODEL                          Vision model override
   SVAF_OUTPUT_DIR                            Where .svaf.json files are cached
+  SVAF_MCP_TRANSPORT                         stdio | http
+  SVAF_MCP_HOST                              HTTP bind host (default 127.0.0.1)
   SVAF_MCP_PORT                              HTTP port (default 8090)
 """
 
-import asyncio
 import json
 import os
 import sys
-import hashlib
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Literal, Optional
 
-from mcp.server.fastmcp import FastMCP
-from pydantic import BaseModel, Field, ConfigDict
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+from pydantic import Field
 
 # ─── Config ────────────────────────────────────────────────────────────────────
 
@@ -44,8 +46,9 @@ VISION_MODEL = os.environ.get("SVAF_VISION_MODEL", "claude-haiku-4-5-20251001")
 
 # ─── Server ────────────────────────────────────────────────────────────────────
 
-mcp = FastMCP(
+mcp = MCPServer(
     "svaf_mcp",
+    version="1.0.1",
     instructions=(
         "SVAF MCP turns any video URL or local file into a compact, "
         "AI-queryable semantic document at 97-99% token reduction vs raw pixels. "
@@ -61,13 +64,13 @@ def _ms_to_str(ms: int) -> str:
     return f"{s//3600:02d}:{(s%3600)//60:02d}:{s%60:02d}"
 
 
-def _url_to_cache_path(input_str: str) -> Optional[Path]:
+def _url_to_cache_path(input_str: str, output_dir: str | Path | None = None) -> Optional[Path]:
     """Find existing .svaf.json in cache for a given input string."""
     if str(Path(__file__).parent) not in sys.path:
         sys.path.insert(0, str(Path(__file__).parent))
     from svaf_converter import find_cached_svaf
 
-    return find_cached_svaf(input_str, SVAF_DIR)
+    return find_cached_svaf(input_str, output_dir or SVAF_DIR)
 
 
 def _load_svaf(path_or_url: str) -> tuple[dict, Path]:
@@ -112,105 +115,44 @@ def _format_event(evt: dict, index: int) -> str:
 
 # ─── Input Models ──────────────────────────────────────────────────────────────
 
-class IngestInput(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    input: str = Field(
-        ...,
-        description=(
-            "Video URL or local file path to ingest. "
-            "Supports YouTube, Facebook, TikTok, Instagram, Twitter/X, Vimeo, "
-            "HLS (.m3u8), DASH (.mpd), direct HTTP URLs, "
-            "and local files: .mp4 .ts .mkv .mov .avi .webm .flv .mxf .m2ts"
-        ),
-        min_length=3,
-    )
-    output_dir: Optional[str] = Field(
-        default=None,
-        description="Directory to save .svaf.json output. Defaults to SVAF cache dir.",
-    )
-    skip_vision: bool = Field(
-        default=False,
-        description="Skip AI vision analysis of keyframes (faster, transcript-only).",
-    )
-    force_reingest: bool = Field(
-        default=False,
-        description="Re-convert even if a cached .svaf.json already exists for this input.",
-    )
-
-
-class SvafFileInput(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    svaf_path: str = Field(
-        ...,
-        description=(
-            "Path to a .svaf.json file, OR a video URL/path that was previously ingested. "
-            "If a URL/path is given, the cached SVAF file is used automatically."
-        ),
-        min_length=2,
-    )
-
-
-class SearchInput(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    svaf_path: str = Field(
-        ...,
-        description="Path to .svaf.json, or previously-ingested video URL/path.",
-        min_length=2,
-    )
-    query: str = Field(
-        ...,
-        description="Search keyword. Matched against visual tags, audio transcript, and on-screen text.",
-        min_length=1,
-        max_length=200,
-    )
-    search_type: str = Field(
-        default="all",
-        description=(
-            "Where to search: "
-            "'all' — both visual tags and transcript (default), "
-            "'visual' — visual tags only, "
-            "'transcript' — audio transcript only."
-        ),
-        pattern="^(all|visual|transcript|text)$",
-    )
-    max_results: int = Field(
-        default=10,
-        description="Maximum number of matching events to return.",
-        ge=1,
-        le=50,
-    )
-
-
-class SeekInput(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    svaf_path: str = Field(
-        ...,
-        description="Path to .svaf.json, or previously-ingested video URL/path.",
-        min_length=2,
-    )
-    timestamp_ms: int = Field(
-        ...,
-        description=(
-            "Timestamp in milliseconds from video start. "
-            "Example: 60000 = 1 minute, 300000 = 5 minutes."
-        ),
-        ge=0,
-    )
-
-
 # ─── Tools ─────────────────────────────────────────────────────────────────────
 
 @mcp.tool(
     name="svaf_ingest_video",
-    annotations={
-        "title": "Ingest Video → SVAF",
-        "readOnlyHint": False,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": True,
-    },
+    annotations=ToolAnnotations(
+        title="Ingest Video → SVAF",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
 )
-async def svaf_ingest_video(params: IngestInput) -> str:
+async def svaf_ingest_video(
+    input: Annotated[
+        str,
+        Field(
+            min_length=3,
+            description=(
+                "Video URL or local file path to ingest. "
+                "Supports YouTube, Facebook, TikTok, Instagram, Twitter/X, Vimeo, "
+                "HLS (.m3u8), DASH (.mpd), direct HTTP URLs, "
+                "and local files: .mp4 .ts .mkv .mov .avi .webm .flv .mxf .m2ts"
+            ),
+        ),
+    ],
+    output_dir: Annotated[
+        Optional[str],
+        Field(description="Directory to save .svaf.json output. Defaults to the SVAF cache dir."),
+    ] = None,
+    skip_vision: Annotated[
+        bool,
+        Field(description="Skip AI vision analysis of keyframes (faster, transcript-only)."),
+    ] = False,
+    force_reingest: Annotated[
+        bool,
+        Field(description="Re-convert even if a cached .svaf.json already exists for this input."),
+    ] = False,
+) -> str:
     """Convert any video URL or local file into a SVAF semantic document.
 
     This is the entry point — run this first before using other SVAF tools.
@@ -234,9 +176,11 @@ async def svaf_ingest_video(params: IngestInput) -> str:
         str: JSON with svaf_path, token_count, duration, scene_count, and a brief summary.
     """
     try:
+        out_dir = output_dir or str(SVAF_DIR)
+
         # Check cache first
-        if not params.force_reingest:
-            cached = _url_to_cache_path(params.input)
+        if not force_reingest:
+            cached = _url_to_cache_path(input, out_dir)
             if cached:
                 doc = json.loads(cached.read_text(encoding="utf-8"))
                 mf = doc.get("manifest", {})
@@ -257,15 +201,14 @@ async def svaf_ingest_video(params: IngestInput) -> str:
                 }, indent=2, ensure_ascii=False)
 
         # Run conversion
-        out_dir = params.output_dir or str(SVAF_DIR)
-        api_key = "" if params.skip_vision else API_KEY
+        api_key = "" if skip_vision else API_KEY
 
         # Import inside function to avoid startup cost
         sys.path.insert(0, str(Path(__file__).parent))
         from svaf_converter import SVAFConverter
 
         converter = SVAFConverter(
-            input_str=params.input,
+            input_str=input,
             output_dir=out_dir,
             vision_model=VISION_MODEL,
             api_key=api_key,
@@ -296,29 +239,39 @@ async def svaf_ingest_video(params: IngestInput) -> str:
 
 @mcp.tool(
     name="svaf_summarize_video",
-    annotations={
-        "title": "Summarize SVAF Video",
-        "readOnlyHint": True,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": False,
-    },
+    annotations=ToolAnnotations(
+        title="Summarize SVAF Video",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
 )
-async def svaf_summarize_video(params: SvafFileInput) -> str:
+async def svaf_summarize_video(
+    svaf_path: Annotated[
+        str,
+        Field(
+            min_length=2,
+            description=(
+                "Path to a .svaf.json file, OR a video URL/path that was previously ingested. "
+                "If a URL/path is given, the cached SVAF file is used automatically."
+            ),
+        ),
+    ],
+) -> str:
     """Get a full structured summary of a SVAF video document.
 
     Returns all scenes with timestamps, visual descriptions, tags, and transcript
     snippets — formatted as a compact text block under ~2k tokens.
 
     Args:
-        params (SvafFileInput):
-            - svaf_path (str): Path to .svaf.json or previously-ingested video URL/path
+        svaf_path (str): Path to .svaf.json or previously-ingested video URL/path
 
     Returns:
         str: Scene-by-scene summary with timestamps, descriptions, tags, and audio excerpts.
     """
     try:
-        doc, path = _load_svaf(params.svaf_path)
+        doc, path = _load_svaf(svaf_path)
         src = doc.get("source", {})
         mf = doc.get("manifest", {})
         events = doc.get("events", [])
@@ -356,15 +309,44 @@ async def svaf_summarize_video(params: SvafFileInput) -> str:
 
 @mcp.tool(
     name="svaf_search_video",
-    annotations={
-        "title": "Search SVAF Video",
-        "readOnlyHint": True,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": False,
-    },
+    annotations=ToolAnnotations(
+        title="Search SVAF Video",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
 )
-async def svaf_search_video(params: SearchInput) -> str:
+async def svaf_search_video(
+    svaf_path: Annotated[
+        str,
+        Field(
+            min_length=2,
+            description="Path to .svaf.json, or previously-ingested video URL/path.",
+        ),
+    ],
+    query: Annotated[
+        str,
+        Field(
+            min_length=1,
+            max_length=200,
+            description="Search keyword. Matched against visual tags, audio transcript, and on-screen text.",
+        ),
+    ],
+    search_type: Annotated[
+        Literal["all", "visual", "transcript", "text"],
+        Field(
+            description=(
+                "Where to search: 'all' (visual + transcript + text, default), "
+                "'visual' (tags/description), 'transcript' (speech), 'text' (on-screen)."
+            )
+        ),
+    ] = "all",
+    max_results: Annotated[
+        int,
+        Field(ge=1, le=50, description="Maximum number of matching events to return."),
+    ] = 10,
+) -> str:
     """Search for events in a SVAF video by keyword — visual tags or transcript.
 
     Searches both visual tags (e.g. 'combat', 'food', 'outdoor') and audio
@@ -381,9 +363,9 @@ async def svaf_search_video(params: SearchInput) -> str:
         str: Matching events with timestamps, descriptions, and matching context.
     """
     try:
-        doc, path = _load_svaf(params.svaf_path)
+        doc, path = _load_svaf(svaf_path)
         events = doc.get("events", [])
-        query = params.query.lower()
+        query = query.lower()
         matches = []
 
         for i, evt in enumerate(events):
@@ -394,18 +376,18 @@ async def svaf_search_video(params: SearchInput) -> str:
             audio = evt.get("audio") or {}
             text = evt.get("text") or {}
 
-            if params.search_type in ("all", "visual"):
+            if search_type in ("all", "visual"):
                 tags = [t.lower() for t in visual.get("tags", [])]
                 desc = visual.get("description", "").lower()
                 if query in desc or any(query in t for t in tags):
                     hit_visual = True
 
-            if params.search_type in ("all", "transcript"):
+            if search_type in ("all", "transcript"):
                 transcript = audio.get("transcript", "").lower()
                 if query in transcript:
                     hit_transcript = True
 
-            if params.search_type in ("all", "text"):
+            if search_type in ("all", "text"):
                 onscreen = text.get("onscreen", "").lower()
                 visual_text = " ".join(visual.get("onscreen_text", [])).lower()
                 if query in onscreen or query in visual_text:
@@ -413,19 +395,19 @@ async def svaf_search_video(params: SearchInput) -> str:
 
             if hit_visual or hit_transcript or hit_text:
                 matches.append((i, evt, hit_visual, hit_transcript, hit_text))
-                if len(matches) >= params.max_results:
+                if len(matches) >= max_results:
                     break
 
         if not matches:
             return (
-                f"No events found matching '{params.query}' "
-                f"(search_type={params.search_type}) in {Path(path).name}.\n"
+                f"No events found matching '{query}' "
+                f"(search_type={search_type}) in {Path(path).name}.\n"
                 f"Try a different keyword or search_type='all'."
             )
 
         src = doc.get("source", {})
         lines = [
-            f"Found {len(matches)} event(s) matching '{params.query}' "
+            f"Found {len(matches)} event(s) matching '{query}' "
             f"in {Path(path).name} [{_ms_to_str(doc['source'].get('duration_ms', 0))}]",
             "",
         ]
@@ -452,15 +434,33 @@ async def svaf_search_video(params: SearchInput) -> str:
 
 @mcp.tool(
     name="svaf_seek_video",
-    annotations={
-        "title": "Seek SVAF Video Timestamp",
-        "readOnlyHint": True,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": False,
-    },
+    annotations=ToolAnnotations(
+        title="Seek SVAF Video Timestamp",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
 )
-async def svaf_seek_video(params: SeekInput) -> str:
+async def svaf_seek_video(
+    svaf_path: Annotated[
+        str,
+        Field(
+            min_length=2,
+            description="Path to .svaf.json, or previously-ingested video URL/path.",
+        ),
+    ],
+    timestamp_ms: Annotated[
+        int,
+        Field(
+            ge=0,
+            description=(
+                "Timestamp in milliseconds from video start. "
+                "Example: 60000 = 1 minute, 300000 = 5 minutes."
+            ),
+        ),
+    ],
+) -> str:
     """Get the SVAF event active at a specific timestamp in the video.
 
     Returns the scene description, tags, and transcript at that moment.
@@ -476,14 +476,14 @@ async def svaf_seek_video(params: SeekInput) -> str:
     """
     try:
         import bisect
-        doc, path = _load_svaf(params.svaf_path)
+        doc, path = _load_svaf(svaf_path)
         events = doc.get("events", [])
         dur_ms = doc.get("source", {}).get("duration_ms", 0)
 
         if not events:
             return "Error: SVAF file has no events."
 
-        t = params.timestamp_ms
+        t = timestamp_ms
         if dur_ms > 0 and t > dur_ms:
             return (
                 f"Error: timestamp {_ms_to_str(t)} exceeds video duration {_ms_to_str(dur_ms)}."
@@ -518,15 +518,23 @@ async def svaf_seek_video(params: SeekInput) -> str:
 
 @mcp.tool(
     name="svaf_list_scenes",
-    annotations={
-        "title": "List All SVAF Scenes",
-        "readOnlyHint": True,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": False,
-    },
+    annotations=ToolAnnotations(
+        title="List All SVAF Scenes",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
 )
-async def svaf_list_scenes(params: SvafFileInput) -> str:
+async def svaf_list_scenes(
+    svaf_path: Annotated[
+        str,
+        Field(
+            min_length=2,
+            description="Path to .svaf.json, or previously-ingested video URL/path.",
+        ),
+    ],
+) -> str:
     """List all scenes in a SVAF video with timestamps and one-line descriptions.
 
     Returns a compact scene index — useful for navigation, chapter generation,
@@ -540,7 +548,7 @@ async def svaf_list_scenes(params: SvafFileInput) -> str:
         str: Numbered list of scenes with timestamps, tags, and short descriptions.
     """
     try:
-        doc, path = _load_svaf(params.svaf_path)
+        doc, path = _load_svaf(svaf_path)
         events = doc.get("events", [])
         dur_ms = doc.get("source", {}).get("duration_ms", 0)
 
@@ -579,15 +587,23 @@ async def svaf_list_scenes(params: SvafFileInput) -> str:
 
 @mcp.tool(
     name="svaf_to_prompt",
-    annotations={
-        "title": "Export SVAF as AI Prompt Block",
-        "readOnlyHint": True,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": False,
-    },
+    annotations=ToolAnnotations(
+        title="Export SVAF as AI Prompt Block",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
 )
-async def svaf_to_prompt(params: SvafFileInput) -> str:
+async def svaf_to_prompt(
+    svaf_path: Annotated[
+        str,
+        Field(
+            min_length=2,
+            description="Path to .svaf.json, or previously-ingested video URL/path.",
+        ),
+    ],
+) -> str:
     """Export a SVAF video as a structured <video_content> block for AI prompts.
 
     The output is a compact, AI-ready XML-style text block that can be pasted
@@ -602,7 +618,7 @@ async def svaf_to_prompt(params: SvafFileInput) -> str:
         str: <video_content>...</video_content> block ready to embed in prompts.
     """
     try:
-        doc, path = _load_svaf(params.svaf_path)
+        doc, path = _load_svaf(svaf_path)
         src = doc.get("source", {})
         mf = doc.get("manifest", {})
         events = doc.get("events", [])
@@ -652,13 +668,13 @@ async def svaf_to_prompt(params: SvafFileInput) -> str:
 
 @mcp.tool(
     name="svaf_list_cached",
-    annotations={
-        "title": "List Cached SVAF Files",
-        "readOnlyHint": True,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": False,
-    },
+    annotations=ToolAnnotations(
+        title="List Cached SVAF Files",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
 )
 async def svaf_list_cached() -> str:
     """List all cached .svaf.json files available for querying.
@@ -700,11 +716,22 @@ async def svaf_list_cached() -> str:
 
 # ─── Entry point ───────────────────────────────────────────────────────────────
 
+def _http_port() -> int:
+    argv = sys.argv
+    if "--port" in argv:
+        index = argv.index("--port")
+        if index + 1 >= len(argv):
+            raise SystemExit("--port requires a value")
+        return int(argv[index + 1])
+    return int(os.environ.get("SVAF_MCP_PORT", "8090"))
+
+
 if __name__ == "__main__":
-    transport = os.environ.get("SVAF_MCP_TRANSPORT", "stdio")
-    if "--http" in sys.argv or transport == "http":
-        port = int(os.environ.get("SVAF_MCP_PORT", 8090))
-        print(f"[SVAF MCP] Starting HTTP server on port {port}", file=sys.stderr)
-        mcp.run(transport="streamable_http", port=port)
+    transport = os.environ.get("SVAF_MCP_TRANSPORT", "stdio").lower()
+    if "--http" in sys.argv or transport in ("http", "streamable-http"):
+        port = _http_port()
+        host = os.environ.get("SVAF_MCP_HOST", "127.0.0.1")
+        print(f"[SVAF MCP] Starting HTTP server on {host}:{port}", file=sys.stderr)
+        mcp.run(transport="streamable-http", host=host, port=port)
     else:
-        mcp.run()
+        mcp.run(transport="stdio")
