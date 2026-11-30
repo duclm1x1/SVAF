@@ -21,6 +21,8 @@ SCHEMA_VERSION = 2
 CONFIDENCE_KINDS = {"model_score", "calibrated", "heuristic"}
 TIME_PRECISIONS = {"point", "range"}
 RUN_STATUSES = {"building", "ready", "failed", "cancelled"}
+LAYERS = ("speech", "text", "visual", "audio", "metadata", "graph")
+STATUSES = ("missing", "partial", "complete", "empty", "skipped", "error")
 
 
 @dataclass(frozen=True)
@@ -695,6 +697,257 @@ class SVAFStore:
                 item["params"] = json.loads(item["params_json"])
             result.append(item)
         return result
+
+    # ── Coverage ────────────────────────────────────────────────────────────
+
+    def add_coverage_segment(
+        self,
+        *,
+        run_id: int,
+        layer: str,
+        t_start_ms: int,
+        t_end_ms: int,
+        status: str,
+        sampled_ms: int = 0,
+        observations_n: int = 0,
+        reason: str | None = None,
+        confidence: float | None = None,
+        confidence_kind: str | None = None,
+    ) -> None:
+        if layer not in LAYERS:
+            raise StoreError(f"invalid coverage layer: {layer}")
+        if status not in STATUSES:
+            raise StoreError(f"invalid coverage status: {status}")
+        if t_start_ms < 0 or t_end_ms <= t_start_ms:
+            raise StoreError(f"invalid coverage segment: [{t_start_ms}, {t_end_ms})")
+        if sampled_ms < 0 or sampled_ms > (t_end_ms - t_start_ms):
+            raise StoreError("sampled_ms must fit inside the segment")
+        if confidence is not None and not 0.0 <= float(confidence) <= 1.0:
+            raise StoreError("confidence must be in [0, 1]")
+        with self._lock, self._conn:
+            run = self._conn.execute(
+                "SELECT 1 FROM runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            if run is None:
+                raise StoreError(f"unknown run: {run_id}")
+            self._conn.execute(
+                """
+                INSERT INTO coverage_segments
+                  (media_id, run_id, layer, t_start_ms, t_end_ms, status,
+                   reason, sampled_ms, observations_n, confidence, confidence_kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    self.media_id, run_id, layer, t_start_ms, t_end_ms,
+                    status, reason, int(sampled_ms), int(observations_n),
+                    confidence, confidence_kind,
+                ),
+            )
+
+    def _coverage_spans(
+        self, layer: str, start_ms: int | None = None, end_ms: int | None = None
+    ) -> list[dict]:
+        duration = self.media.get("duration_ms")
+        if duration is None:
+            return []
+        start_ms = 0 if start_ms is None else max(0, int(start_ms))
+        end_ms = int(duration) if end_ms is None else min(int(duration), int(end_ms))
+        if end_ms <= start_ms:
+            return []
+
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM coverage_segments
+                WHERE media_id = ? AND layer = ?
+                ORDER BY id
+                """,
+                (self.media_id, layer),
+            ).fetchall()
+        clipped = []
+        for row in rows:
+            s = max(start_ms, int(row["t_start_ms"]))
+            e = min(end_ms, int(row["t_end_ms"]))
+            if e > s:
+                clipped.append((s, e, row))
+        if not clipped:
+            return [{"t_start_ms": start_ms, "t_end_ms": end_ms, "status": "missing",
+                     "sampled_ms": 0, "observations_n": 0, "reason": None}]
+
+        points = {start_ms, end_ms}
+        for s, e, _ in clipped:
+            points.add(s)
+            points.add(e)
+        ordered = sorted(points)
+        priority = {
+            "error": 0,
+            "missing": 1,
+            "skipped": 2,
+            "partial": 3,
+            "complete": 4,
+            "empty": 4,
+        }
+        spans = []
+        for a, b in zip(ordered, ordered[1:]):
+            if b <= a:
+                continue
+            candidates = [
+                row for s, e, row in clipped
+                if s < b and e > a
+            ]
+            if not candidates:
+                spans.append({"t_start_ms": a, "t_end_ms": b, "status": "missing",
+                              "sampled_ms": 0, "observations_n": 0, "reason": None})
+                continue
+            row = max(candidates, key=lambda r: (priority.get(r["status"], 1), r["id"]))
+            sampled = int(row["sampled_ms"] or 0)
+            row_len = max(1, int(row["t_end_ms"]) - int(row["t_start_ms"]))
+            overlap = b - a
+            effective_sampled = min(overlap, round(sampled * overlap / row_len))
+            spans.append({
+                "t_start_ms": a,
+                "t_end_ms": b,
+                "status": row["status"],
+                "sampled_ms": effective_sampled,
+                "observations_n": int(row["observations_n"] or 0),
+                "reason": row["reason"],
+                "run_id": row["run_id"],
+            })
+        return spans
+
+    @staticmethod
+    def _merge_spans(spans: list[dict]) -> list[dict]:
+        merged: list[dict] = []
+        for span in sorted(spans, key=lambda s: (s["t_start_ms"], s["t_end_ms"])):
+            if (
+                merged
+                and merged[-1]["t_end_ms"] == span["t_start_ms"]
+                and merged[-1]["status"] == span["status"]
+            ):
+                merged[-1]["t_end_ms"] = span["t_end_ms"]
+                merged[-1]["sampled_ms"] += span.get("sampled_ms", 0)
+            else:
+                merged.append(dict(span))
+        return merged
+
+    def coverage_summary(self) -> dict:
+        duration = self.media.get("duration_ms")
+        result: dict[str, dict] = {}
+        for layer in LAYERS:
+            spans = self._coverage_spans(layer)
+            totals = {
+                "complete_ms": 0,
+                "empty_ms": 0,
+                "partial_credit_ms": 0,
+                "partial_sampled_ms": 0,
+                "missing_ms": 0,
+                "error_ms": 0,
+                "skipped_ms": 0,
+                "observations_n": 0,
+            }
+            for span in spans:
+                length = span["t_end_ms"] - span["t_start_ms"]
+                status = span["status"]
+                totals["observations_n"] += int(span.get("observations_n") or 0)
+                if status == "complete":
+                    totals["complete_ms"] += length
+                elif status == "empty":
+                    totals["empty_ms"] += length
+                elif status == "partial":
+                    totals["partial_sampled_ms"] += int(span.get("sampled_ms") or 0)
+                    totals["partial_credit_ms"] += round(
+                        min(length, int(span.get("sampled_ms") or 0)) * 0.9
+                    )
+                elif status == "skipped":
+                    totals["skipped_ms"] += length
+                elif status == "error":
+                    totals["error_ms"] += length
+                else:
+                    totals["missing_ms"] += length
+            eligible = (int(duration) - totals["skipped_ms"]) if duration else 0
+            ratio = None
+            if eligible > 0:
+                covered = (
+                    totals["complete_ms"] + totals["empty_ms"]
+                    + totals["partial_credit_ms"]
+                )
+                ratio = covered / eligible
+            result[layer] = {
+                "total_ms": duration,
+                "eligible_ms": eligible,
+                "ratio": ratio,
+                **totals,
+            }
+        return result
+
+    def coverage_gaps(
+        self,
+        layer: str | None = None,
+        *,
+        limit: int = 100,
+        cursor: str | None = None,
+    ) -> dict:
+        layers = [layer] if layer else list(LAYERS)
+        gaps: list[dict] = []
+        for name in layers:
+            if name not in LAYERS:
+                raise StoreError(f"invalid coverage layer: {name}")
+            spans = self._coverage_spans(name)
+            for span in spans:
+                if span["status"] in ("missing", "error"):
+                    gaps.append({
+                        "t_start_ms": span["t_start_ms"],
+                        "t_end_ms": span["t_end_ms"],
+                        "layer": name,
+                        "status": span["status"],
+                        "reason": span.get("reason"),
+                    })
+        gaps.sort(key=lambda g: (g["t_start_ms"], g["layer"]))
+        offset = 0 if cursor is None else max(0, int(cursor))
+        limit = max(1, min(int(limit), 1000))
+        page = gaps[offset:offset + limit]
+        next_cursor = str(offset + limit) if offset + limit < len(gaps) else None
+        return {"count": len(gaps), "gaps": page, "next_cursor": next_cursor}
+
+    def coverage_in_range(
+        self, start_ms: int, end_ms: int, layer: str | None = None
+    ) -> dict:
+        if end_ms <= start_ms:
+            raise StoreError("coverage range must be non-empty")
+        layers = [layer] if layer else list(LAYERS)
+        out = {}
+        for name in layers:
+            if name not in LAYERS:
+                raise StoreError(f"invalid coverage layer: {name}")
+            spans = self._coverage_spans(name, start_ms, end_ms)
+            total = sum(s["t_end_ms"] - s["t_start_ms"] for s in spans)
+            skipped = sum(
+                s["t_end_ms"] - s["t_start_ms"]
+                for s in spans if s["status"] == "skipped"
+            )
+            eligible = total - skipped
+            covered = 0
+            for span in spans:
+                length = span["t_end_ms"] - span["t_start_ms"]
+                if span["status"] in ("complete", "empty"):
+                    covered += length
+                elif span["status"] == "partial":
+                    covered += min(length, int(span.get("sampled_ms") or 0)) * 0.9
+            out[name] = {"total_ms": total, "ratio": (covered / eligible) if eligible else None}
+        return out
+
+    def counts(self) -> dict:
+        with self._lock:
+            def count(table: str) -> int:
+                return int(self._conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+            return {
+                "intervals": count("intervals"),
+                "observations": count("observations"),
+                "coverage_segments": count("coverage_segments"),
+                "entities": count("entities"),
+                "relations": count("relations"),
+                "runs": count("runs"),
+            }
 
     def close(self) -> None:
         with self._lock:
