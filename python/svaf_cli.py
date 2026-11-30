@@ -272,6 +272,69 @@ def cmd_info(args) -> int:
     return 0
 
 
+# ─── v2 store commands ─────────────────────────────────────────────────────────
+
+def cmd_store_info(args) -> int:
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(Path(args.db_path))
+    try:
+        _emit({
+            "schema_version": store.schema_version,
+            "svaf_id": store.meta.get("svaf_id"),
+            "media": store.media,
+            "counts": store.counts(),
+            "coverage": store.coverage_summary(),
+        }, args.pretty)
+    finally:
+        store.close()
+    return 0
+
+
+def cmd_store_coverage(args) -> int:
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(Path(args.db_path))
+    try:
+        _emit({
+            "summary": store.coverage_summary(),
+            "gaps": store.coverage_gaps(args.layer, limit=args.limit, cursor=args.cursor),
+        }, args.pretty)
+    finally:
+        store.close()
+    return 0
+
+
+def cmd_store_export(args) -> int:
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(Path(args.db_path))
+    try:
+        out = store.export_v1_json(Path(args.json_path))
+        _emit({"status": "success", "path": str(out)}, args.pretty)
+    finally:
+        store.close()
+    return 0
+
+
+def cmd_store_import(args) -> int:
+    from svaf_v1_compat import import_v1
+
+    store = import_v1(Path(args.json_path), Path(args.db_path))
+    try:
+        warnings = json.loads(store.meta.get("v1_import_warnings", "[]"))
+        _emit({
+            "status": "success",
+            "path": str(store.db_path),
+            "schema_version": store.schema_version,
+            "warnings": warnings,
+        }, args.pretty)
+    finally:
+        store.close()
+    return 0
+
+
+
 # ─── Argument parsing ─────────────────────────────────────────────────────────
 
 def build_parser() -> argparse.ArgumentParser:
@@ -314,6 +377,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("list")
     sp.set_defaults(func=cmd_list)
+
+    sp = sub.add_parser("store-info")
+    sp.add_argument("db_path")
+    sp.set_defaults(func=cmd_store_info)
+
+    sp = sub.add_parser("store-coverage")
+    sp.add_argument("db_path")
+    sp.add_argument("--layer", choices=["speech", "text", "visual", "audio", "metadata", "graph"], default=None)
+    sp.add_argument("--limit", type=int, default=100)
+    sp.add_argument("--cursor", default=None)
+    sp.set_defaults(func=cmd_store_coverage)
+
+    sp = sub.add_parser("store-export")
+    sp.add_argument("db_path")
+    sp.add_argument("json_path")
+    sp.set_defaults(func=cmd_store_export)
+
+    sp = sub.add_parser("store-import")
+    sp.add_argument("json_path")
+    sp.add_argument("db_path")
+    sp.set_defaults(func=cmd_store_import)
 
     return p
 
