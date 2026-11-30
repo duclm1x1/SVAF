@@ -15,3 +15,4 @@ without an LLM or extractor. Cost if wrong: one small fixture/module that is
 still useful as a contract test.
 
 Wave 1 tasks 0–7 are defined in the blueprint; no task has been executed.
+Task 0 — 3131cfd | synthetic truth harness | `pytest -q test/test_synthetic_truth.py` → 2 passed
