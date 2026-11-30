@@ -24,3 +24,5 @@ Ruling: coverage segments may overlap (zoom overrides); effective spans use stat
 Task 4 — aac882b | v1 import/export full-document fidelity | `pytest -q` → 61 passed
 Ruling: imported v1 documents are preserved verbatim in meta.v1_document_json for exact export; v2-created stores export a lossy level-0 projection with x_svaf_v2.lossy. Cost if wrong: edited v1 docs do not reflect new v2 observations on export.
 Task 5 — 0744cfe | store-info/coverage/export/import CLI | `pytest -q` → 64 passed
+Task 6 — d0173a3 | MCP manifest/coverage/timeline resources + index_id allowlist | `pytest -q` → 73 passed
+Ruling: no resources/subscribe; timeline uses a path range, coverage summary is a resource, gaps/ranges stay in tools. Cost if wrong: clients wanting query-param resources use the tool fallback.
