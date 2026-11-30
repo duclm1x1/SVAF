@@ -23,7 +23,14 @@
 - `pytest` suite covering the reader, fusion, OCR adapter, CLI ingest/cache/
   query round-trip, MCP tool schemas and a real stdio/HTTP MCP client.
 - `test/fixtures/svaf_test.mp4` (27 KB) for offline end-to-end tests.
-- `requirements-dev.txt` and GitHub Actions CI on Python 3.11/3.13.
+- `requirements-dev.txt` and GitHub Actions CI on Python 3.11/3.13, plus a
+  Windows job for the stdio transport.
+
+### Tests
+- FFmpeg/ffprobe-aware skips, explicit MCP transport/host isolation, and a
+  stronger cached-file assertion.
+- Malformed RapidOCR output is ignored instead of failing the ingest;
+  `rapidocr` is capped below 4 until the next result-shape break is handled.
 
 ### Docs
 - README quickstart with a virtualenv, tests, MCP 2.x usage and config table.

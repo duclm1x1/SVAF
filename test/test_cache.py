@@ -58,7 +58,10 @@ def test_missing_cache_returns_none(tmp_path, sample_video):
     assert find_cached_svaf(str(sample_video), output_dir=tmp_path) is None
 
 
-needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not on PATH")
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg/ffprobe not on PATH",
+)
 
 
 @needs_ffmpeg

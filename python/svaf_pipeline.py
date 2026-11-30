@@ -392,35 +392,39 @@ def _ocr_frame(frame_path: str, t_ms: int, engine) -> list[TextObservation]:
         if result is None:
             return []
 
-        texts = getattr(result, "txts", None) or ()
-        scores = getattr(result, "scores", None) or ()
-        boxes = getattr(result, "boxes", None)
-        if boxes is None:
-            box_rows = []
-        elif hasattr(boxes, "tolist"):
-            box_rows = boxes.tolist()
-        else:
-            box_rows = list(boxes)
+        try:
+            texts = getattr(result, "txts", None) or ()
+            scores = getattr(result, "scores", None) or ()
+            boxes = getattr(result, "boxes", None)
+            if boxes is None:
+                box_rows = []
+            elif hasattr(boxes, "tolist"):
+                box_rows = boxes.tolist()
+            else:
+                box_rows = list(boxes)
 
-        for i, raw_text in enumerate(texts):
-            text = str(raw_text).strip()
-            try:
-                confidence = float(scores[i])
-            except (TypeError, ValueError, IndexError):
-                confidence = 0.0
-            if not _should_keep_ocr_text(text, confidence):
-                continue
-            bbox = box_rows[i] if i < len(box_rows) else None
-            if hasattr(bbox, "tolist"):
-                bbox = bbox.tolist()
-            observations.append(TextObservation(
-                t_ms=t_ms,
-                text=text,
-                confidence=confidence,
-                engine=engine_name,
-                bbox=bbox,
-            ))
-        return observations
+            for i, raw_text in enumerate(texts):
+                text = str(raw_text).strip()
+                try:
+                    confidence = float(scores[i])
+                except (TypeError, ValueError, IndexError):
+                    confidence = 0.0
+                if not _should_keep_ocr_text(text, confidence):
+                    continue
+                bbox = box_rows[i] if i < len(box_rows) else None
+                if hasattr(bbox, "tolist"):
+                    bbox = bbox.tolist()
+                observations.append(TextObservation(
+                    t_ms=t_ms,
+                    text=text,
+                    confidence=confidence,
+                    engine=engine_name,
+                    bbox=bbox,
+                ))
+            return observations
+        except Exception as e:
+            print(f"[SVAF][text] Malformed RapidOCR output at {t_ms}ms: {e}")
+            return []
 
     if engine_name == "pytesseract":
         try:

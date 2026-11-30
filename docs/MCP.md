@@ -43,23 +43,25 @@ virtualenv interpreter, and set a real key only if you want AI vision.
 {
   "mcpServers": {
     "svaf": {
-      "command": "<ABSOLUTE_PATH_TO_REPO>/.venv/Scripts/python.exe",
+      "command": "<ABSOLUTE_PATH_TO_REPO>/.venv/bin/python",
       "args": ["<ABSOLUTE_PATH_TO_REPO>/python/svaf_mcp_server.py"],
       "env": {
-        "SVAF_OUTPUT_DIR": "<ABSOLUTE_PATH_TO_REPO>/output",
-        "SVAF_VISION_API_KEY": "YOUR_KEY_HERE"
+        "SVAF_OUTPUT_DIR": "<ABSOLUTE_PATH_TO_REPO>/output"
       }
     }
   }
 }
 ```
 
-On macOS/Linux use `<ABSOLUTE_PATH_TO_REPO>/.venv/bin/python`.
+On Windows use `<ABSOLUTE_PATH_TO_REPO>/.venv/Scripts/python.exe`; on
+macOS/Linux use `<ABSOLUTE_PATH_TO_REPO>/.venv/bin/python`.
 
 ## Notes
 
 - The MCP server reuses the same cache as the CLI and the Dive tools, keyed by
-  the source input — ingest once, query from any surface.
+  the source input — ingest once, query from any surface. Source lookup uses
+  `SVAF_OUTPUT_DIR`; if ingest used a custom `output_dir`, pass the returned
+  `svaf_path` to the query tools.
 - Install with `pip install -r requirements.txt -r requirements_mcp.txt`.
 - `ffmpeg`/`ffprobe` must be on PATH.
 - HTTP binds to loopback by default. Set `SVAF_MCP_HOST=0.0.0.0` only behind a

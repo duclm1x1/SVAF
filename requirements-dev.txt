@@ -1,2 +1,3 @@
 # SVAF development/test dependencies.
+# Install all three: pip install -r requirements.txt -r requirements_mcp.txt -r requirements-dev.txt
 pytest>=8.0

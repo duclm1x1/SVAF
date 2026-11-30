@@ -86,7 +86,7 @@ cp .env.example .env      # then fill in SVAF_VISION_API_KEY / ANTHROPIC_API_KEY
 ### Tests
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -r requirements.txt -r requirements_mcp.txt -r requirements-dev.txt
 pytest -q
 ```
 
@@ -238,6 +238,12 @@ Install FFmpeg and put `ffmpeg`/`ffprobe` on your PATH, then restart your shell.
 Your gateway rejected image input; SVAF disables the vision layer and continues
 with transcript + OCR. Set a vision-capable `SVAF_VISION_MODEL` or use
 Anthropic-native.
+
+### Cache misses a relative path.
+
+SVAF stores the source string in the document and resolves local paths to
+absolute paths against the current working directory. Use an absolute source
+path (or run from the same directory) when reusing a cache across shells.
 
 ## 🤝 Contributing
 

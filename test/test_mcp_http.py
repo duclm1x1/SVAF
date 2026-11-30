@@ -35,7 +35,12 @@ def _wait_for_port(port: int, process: subprocess.Popen, timeout: float = 60.0) 
 
 def test_streamable_http_serves_the_same_seven_tools():
     port = _free_port()
-    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    env = {
+        **os.environ,
+        "PYTHONUNBUFFERED": "1",
+        "SVAF_MCP_HOST": "127.0.0.1",
+        "SVAF_MCP_TRANSPORT": "stdio",
+    }
     process = subprocess.Popen(
         [sys.executable, str(SERVER), "--http", "--port", str(port)],
         cwd=ROOT,

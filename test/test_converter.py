@@ -6,7 +6,10 @@ import svaf_cli
 import svaf_pipeline
 from svaf_converter import SVAFConverter
 
-needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not on PATH")
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg/ffprobe not on PATH",
+)
 
 
 def test_api_key_none_reads_environment(monkeypatch, tmp_path):

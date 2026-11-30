@@ -52,3 +52,12 @@ def test_get_ocr_engine_prefers_rapidocr(monkeypatch):
         assert svaf_pipeline._get_ocr_engine() == ("rapidocr", "engine")
     finally:
         svaf_pipeline._OCR_ENGINE_CACHE = None
+
+def test_ocr_frame_survives_malformed_result():
+    class _BadBoxes:
+        def tolist(self):
+            raise AttributeError("bad boxes")
+
+    result = SimpleNamespace(txts=("SCENE",), scores=(0.9,), boxes=_BadBoxes())
+
+    assert svaf_pipeline._ocr_frame("frame.jpg", 0, ("rapidocr", _FakeRapidOCR(result))) == []

@@ -12,7 +12,10 @@ from mcp.client import Client
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "python" / "svaf_mcp_server.py"
 
-needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not on PATH")
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg/ffprobe not on PATH",
+)
 
 
 @needs_ffmpeg
@@ -20,7 +23,7 @@ def test_stdio_server_lists_and_ingests(tmp_path, sample_video):
     params = StdioServerParameters(
         command=sys.executable,
         args=[str(SERVER)],
-        env={**os.environ, "SVAF_OUTPUT_DIR": str(tmp_path)},
+        env={**os.environ, "SVAF_OUTPUT_DIR": str(tmp_path), "SVAF_MCP_TRANSPORT": "stdio"},
         cwd=ROOT,
     )
 

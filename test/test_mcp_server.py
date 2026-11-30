@@ -7,7 +7,10 @@ from mcp.client import Client
 
 import svaf_mcp_server
 
-needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not on PATH")
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg/ffprobe not on PATH",
+)
 
 
 def _run(coro):
@@ -96,7 +99,9 @@ def test_mcp_ingest_and_query_round_trip(tmp_path, monkeypatch, sample_video):
     assert "Active event: #2" in seek
     assert "Total scenes: 5" in scenes
     assert prompt.startswith("<video_content>")
-    assert str(svaf_mcp_server.SVAF_DIR) in cached or "svaf_path" in cached
+    cached_doc = json.loads(cached)
+    assert cached_doc["count"] == 1
+    assert cached_doc["files"][0]["source_input"] == str(sample_video.resolve())
 
 @needs_ffmpeg
 def test_ingest_keeps_stdout_clean_for_stdio_transport(
