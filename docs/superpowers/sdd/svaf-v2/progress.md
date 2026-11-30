@@ -19,3 +19,5 @@ Task 0 — 3131cfd | synthetic truth harness | `pytest -q test/test_synthetic_tr
 Task 1 — 0ba530a | v2 schema + lifecycle + runs table | `pytest -q` → 46 passed; full suite green
 Task 2 — 4006719 | runs, intervals, observations, evidence | `pytest -q` → 52 passed
 Ruling: Task 2 methods were added on top of the Task 1 schema and the new tests were written immediately after; they pass, but this task did not have a pre-code RED. Cost if wrong: a behavior could be under-tested; the Task 2 tests cover clamping, point precision, quarantine, overlap, confidence and evidence.
+Task 3 — b85c111 | segment coverage + gaps + in-range | `pytest -q` → 58 passed
+Ruling: coverage segments may overlap (zoom overrides); effective spans use status priority, and partial credit is divided by non-skipped duration. Cost if wrong: overlapping coverage policy must be revisited if two runs disagree.
