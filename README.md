@@ -160,6 +160,11 @@ projection.
 # Import an existing v1 document into a v2 index
 python python/svaf_cli.py store-import output/episode.svaf.json output/episode.svaf
 
+# Ingest directly into a v2 index (shots + word ASR + OCR tracks)
+python python/svaf_cli.py ingest-v2 "https://www.youtube.com/watch?v=..." --profile fast
+python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced --skip-vision
+python python/svaf_cli.py ingest-v2 "local.mp4" --profile max
+
 # Inspect metadata and coverage
 python python/svaf_cli.py store-info output/episode.svaf
 python python/svaf_cli.py store-coverage output/episode.svaf --layer text
@@ -167,6 +172,12 @@ python python/svaf_cli.py store-coverage output/episode.svaf --layer text
 # Export a v1-compatible projection
 python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.json
 ```
+
+Profiles: `fast` = shots + word ASR + 1 OCR frame/shot; `balanced` adds
+audio events, 2 OCR frames/shot and vision when a key exists; `max` adds
+diarization (requires `HF_TOKEN` + pyannote) and 3 OCR frames/shot. Optional
+extractors are skipped with a coverage reason, never fatal. The first
+faster-whisper run downloads the selected model.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 
@@ -221,7 +232,11 @@ SVAF/
 │   ├── svaf_reader.py        # query interface
 │   ├── online_reader.py      # URL detection + yt-dlp + ffprobe
 │   ├── svaf_cli.py           # unified JSON CLI (used by the Dive tools)
-│   └── svaf_mcp_server.py    # MCP server (7 tools, stdio + streamable HTTP)
+│   ├── svaf_mcp_server.py    # MCP server (7 tools, stdio + streamable HTTP)
+│   ├── svaf_store.py         # v2 SQLite index (runs, coverage, evidence)
+│   ├── svaf_extract.py       # Phase 2 extractors (shots, ASR, OCR, audio)
+│   ├── svaf_ingest.py        # v2 ingest profiles
+│   └── svaf_v1_compat.py     # v1 JSON ↔ v2 store bridge
 ├── src/                      # Dive-Agent plugin (TypeScript)
 │   ├── index.ts              # DivePlugin default export
 │   ├── apply.ts              # registers tools + skill

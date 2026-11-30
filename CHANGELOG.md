@@ -6,6 +6,15 @@
   observations, evidence, tracks, events and segment-based coverage.
 - Added `python/svaf_v1_compat.py`: v1 `.svaf.json` import/export bridge.
 - Added CLI `store-info`, `store-coverage`, `store-export`, `store-import`.
+- Added v2 ingest (`ingest-v2`) with profiles:
+  - `fast`: real shot detection + word-level ASR + OCR tracks;
+  - `balanced`: adds ffmpeg audio events + denser OCR + optional vision;
+  - `max`: adds optional pyannote diarization + denser OCR + optional vision.
+  Optional extractors record `skipped` coverage instead of failing.
+- ASR decodes audio through ffmpeg into a WAV/numpy array, avoiding PyAV API
+  drift between `faster-whisper` and new `av` releases.
+- Verified real v2 ingest on a 9 s speech clip: 10 shots, 28 words,
+  95 observations, speech/text coverage 1.0.
 - Added MCP resources `svaf://{index_id}/manifest`, `/coverage`, and
   `/timeline/{from_ms}-{to_ms}` with `index_id` allowlist checks.
 - Added a synthetic Vietnamese truth harness (cuts, `đ`, tone pairs, price)

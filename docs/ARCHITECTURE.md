@@ -78,6 +78,8 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_mcp_server.py` | MCP server exposing 7 tools (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
+| `python/svaf_extract.py` | Phase 2 extractors: shots, word ASR, OCR, audio events, diarization |
+| `python/svaf_ingest.py` | v2 ingest profiles (`fast`/`balanced`/`max`) writing a `.svaf` index |
 
 ## v2 full-context storage (Wave 1)
 
@@ -98,6 +100,21 @@ CLI commands import/export it; MCP exposes `svaf://{index_id}/manifest`,
 `/coverage` and `/timeline/{from}-{to}` resources. WAL sidecars (`-wal`,
 `-shm`) are expected; use `SVAFStore.pack()` or checkpoint before copying the
 main file. The full design is in `docs/BLUEPRINT-SVAF-v2.md`.
+
+### v2 ingest (Phase 2)
+
+`svaf_cli.py ingest-v2 <source> --profile fast|balanced|max` writes both a
+`.svaf` index and a `.svaf.json` projection:
+
+- real shot detection via PySceneDetect (ffmpeg keyframe fallback);
+- word-level ASR via faster-whisper (`word_timestamps=True`);
+- OCR text tracks per shot (1/2/3 frames per profile);
+- ffmpeg silence/activity audio events in `balanced`/`max`;
+- optional pyannote diarization in `max` (`HF_TOKEN` required);
+- optional vision when a key is present.
+
+Missing optional extractors are recorded as `skipped` coverage with a reason.
+The store remains run-scoped; the latest `ready` run is the default view.
 
 ## Token economics
 

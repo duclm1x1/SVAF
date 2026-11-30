@@ -339,6 +339,20 @@ def cmd_store_import(args) -> int:
     return 0
 
 
+def cmd_ingest_v2(args) -> int:
+    from svaf_ingest import ingest_v2
+
+    result = ingest_v2(
+        args.input,
+        args.output_dir,
+        profile=args.profile,
+        skip_vision=args.skip_vision,
+        asr_model=args.asr_model,
+    )
+    _emit(result, args.pretty)
+    return 0
+
+
 
 # ─── Argument parsing ─────────────────────────────────────────────────────────
 
@@ -403,6 +417,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("json_path")
     sp.add_argument("db_path")
     sp.set_defaults(func=cmd_store_import)
+
+    sp = sub.add_parser("ingest-v2")
+    sp.add_argument("input")
+    sp.add_argument("--output-dir", default=None)
+    sp.add_argument("--profile", choices=["fast", "balanced", "max"], default="fast")
+    sp.add_argument("--skip-vision", action="store_true")
+    sp.add_argument("--asr-model", default=None)
+    sp.set_defaults(func=cmd_ingest_v2)
 
     return p
 

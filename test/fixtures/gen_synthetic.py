@@ -68,8 +68,8 @@ def generate(out_dir: Path, *, duration_ms: int = 9000) -> dict:
     _run(
         [
             ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "lavfi", "-i", f"testsrc2=size=320x180:rate=10:d={seg_s}",
-            "-f", "lavfi", "-i", f"testsrc2=size=320x180:rate=10:d={seg_s}",
+            "-f", "lavfi", "-i", f"color=c=0x1E3A8A:s=320x180:r=10:d={seg_s}",
+            "-f", "lavfi", "-i", f"color=c=0x9A3412:s=320x180:r=10:d={seg_s}",
             "-f", "lavfi", "-i", f"color=c=0x303030:s=320x180:r=10:d={seg_s}",
             "-filter_complex", filter_complex,
             "-map", "[out]", "-c:v", "libx264", "-pix_fmt", "yuv420p",
@@ -120,3 +120,4 @@ def generate(out_dir: Path, *, duration_ms: int = 9000) -> dict:
         json.dumps(truth, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return truth
+
