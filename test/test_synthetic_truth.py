@@ -21,11 +21,11 @@ def test_synthetic_truth_covers_duration(tmp_path):
     assert truth["cuts"] == [0, 3000, 6000]
     assert [item["text"] for item in truth["texts"]] == [
         "Tổng quan đảo",
-        "Giá 200.000đ",
+        "Giá 200.000đ\nma má mà",
     ]
     assert truth["texts"][0]["t_start_ms"] == 0
     assert truth["texts"][1]["t_start_ms"] == 3000
-    assert truth["silence"] == [[6000, 9000]]
+    assert truth["silence"] == [[3000, 6000]]
 
 
 @needs_ffmpeg
@@ -38,7 +38,7 @@ def test_synthetic_video_is_nine_seconds(tmp_path):
             "-v",
             "error",
             "-show_entries",
-            "format=duration",
+            "format=duration:stream=codec_type",
             "-of",
             "json",
             str(tmp_path / "synthetic.mp4"),
@@ -48,5 +48,7 @@ def test_synthetic_video_is_nine_seconds(tmp_path):
         timeout=30,
     )
     assert result.returncode == 0, result.stderr
-    assert float(json.loads(result.stdout)["format"]["duration"]) == pytest.approx(9.0)
+    data = json.loads(result.stdout)
+    assert float(data["format"]["duration"]) == pytest.approx(9.0)
+    assert any(stream["codec_type"] == "audio" for stream in data["streams"])
 

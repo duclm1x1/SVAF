@@ -23,6 +23,12 @@ TIME_PRECISIONS = {"point", "range"}
 RUN_STATUSES = {"building", "ready", "failed", "cancelled"}
 LAYERS = ("speech", "text", "visual", "audio", "metadata", "graph")
 STATUSES = ("missing", "partial", "complete", "empty", "skipped", "error")
+REQUIRED_TABLES = (
+    "meta", "media", "runs", "intervals", "observations", "evidence",
+    "observation_evidence", "coverage_segments", "tracks", "track_points",
+    "entities", "events", "event_observations", "relations", "claims",
+    "claim_evidence", "summaries", "zoom_cache",
+)
 
 
 @dataclass(frozen=True)
@@ -31,10 +37,14 @@ class EvidenceRef:
     t_start_ms: int
     t_end_ms: int
     frame_ms: int | None = None
+    frame_pts: int | None = None
     frame_sha256: str | None = None
+    frame_w: int | None = None
+    frame_h: int | None = None
     coord_space: str | None = None
     bbox: list[list[float]] | None = None
     track_id: str | None = None
+    params: dict | None = None
 
 
 class StoreError(RuntimeError):
@@ -83,7 +93,7 @@ CREATE TABLE intervals (
   kind TEXT NOT NULL,
   level INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX idx_intervals_time ON intervals(media_id, level, start_ms, end_ms);
+CREATE INDEX idx_intervals_time ON intervals(media_id, run_id, level, start_ms, end_ms);
 
 CREATE TABLE observations (
   id INTEGER PRIMARY KEY,
@@ -280,12 +290,13 @@ def _normalize_text(text: str) -> str:
     return " ".join(text.lower().split())
 
 
-def _connect(path: Path) -> sqlite3.Connection:
+def _connect(path: Path, *, wal: bool = True) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=5000")
+    if wal:
+        conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
@@ -311,6 +322,8 @@ class SVAFStore:
         db_path = Path(db_path)
         if db_path.exists():
             raise StoreError(f"store already exists: {db_path}")
+        if duration_ms is not None and duration_ms < 0:
+            raise StoreError("duration_ms must be non-negative or None")
         db_path.parent.mkdir(parents=True, exist_ok=True)
 
         conn = _connect(db_path)
@@ -354,28 +367,38 @@ class SVAFStore:
         db_path = Path(db_path)
         if not db_path.exists():
             raise StoreError(f"store not found: {db_path}")
+        conn: sqlite3.Connection | None = None
         try:
-            conn = _connect(db_path)
+            # Read version/schema before WAL so a rejected file is not modified.
+            conn = _connect(db_path, wal=False)
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
             if version != SCHEMA_VERSION:
                 raise StoreError(
                     f"unsupported schema version {version}; expected {SCHEMA_VERSION}"
                 )
-            table = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='media'"
-            ).fetchone()
-            if not table:
-                raise StoreError("store is missing the media table")
+            present = {
+                row["name"] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            missing = [name for name in REQUIRED_TABLES if name not in present]
+            if missing:
+                raise StoreError(f"store is missing tables: {', '.join(missing)}")
             check = conn.execute("PRAGMA quick_check").fetchone()[0]
             if check != "ok":
                 raise StoreError(f"store quick_check failed: {check}")
             media = conn.execute("SELECT * FROM media WHERE id = 1").fetchone()
             if media is None:
                 raise StoreError("store has no media row")
+            conn.execute("PRAGMA journal_mode=WAL")
             return cls(db_path, conn)
         except StoreError:
+            if conn is not None:
+                conn.close()
             raise
         except sqlite3.DatabaseError as exc:
+            if conn is not None:
+                conn.close()
             raise StoreError(f"cannot open store: {exc}") from exc
 
     @property
@@ -476,11 +499,11 @@ class SVAFStore:
                 overlap = self._conn.execute(
                     """
                     SELECT 1 FROM intervals
-                    WHERE media_id = ? AND level = ?
+                    WHERE media_id = ? AND run_id = ? AND level = ?
                       AND start_ms < ? AND end_ms > ?
                     LIMIT 1
                     """,
-                    (media_id, level, end_ms, start_ms),
+                    (media_id, run_id, level, end_ms, start_ms),
                 ).fetchone()
                 if overlap:
                     raise StoreError(
@@ -525,6 +548,9 @@ class SVAFStore:
         model: str | None = None,
         model_hash: str | None = None,
         prompt_hash: str | None = None,
+        calibration_id: str | None = None,
+        params: dict | None = None,
+        supersedes_id: int | None = None,
         evidence: list[EvidenceRef] | None = None,
     ) -> int:
         if media_id != self.media_id:
@@ -555,17 +581,27 @@ class SVAFStore:
             t_start = raw_t_start_ms
             t_end = raw_t_end_ms
             status = "active"
+            boundary_slop = 250
             if interval_id is not None:
                 interval = self._conn.execute(
-                    "SELECT media_id, start_ms, end_ms FROM intervals WHERE id = ?",
+                    "SELECT media_id, run_id, start_ms, end_ms FROM intervals WHERE id = ?",
                     (interval_id,),
                 ).fetchone()
                 if interval is None or interval["media_id"] != media_id:
                     raise StoreError(f"unknown interval: {interval_id}")
+                if interval["run_id"] != run_id:
+                    raise StoreError("observation run does not match interval run")
                 start, end = interval["start_ms"], interval["end_ms"]
                 if raw_t_end_ms <= start or raw_t_start_ms >= end:
-                    status = "quarantined"
-                    t_start = t_end = min(max(start, raw_t_start_ms), end)
+                    distance = (
+                        start - raw_t_end_ms
+                        if raw_t_end_ms <= start
+                        else raw_t_start_ms - end
+                    )
+                    t_start = t_end = start if raw_t_end_ms <= start else end
+                    time_precision = "point"
+                    if distance > boundary_slop:
+                        status = "quarantined"
                 else:
                     t_start = max(raw_t_start_ms, start)
                     t_end = min(raw_t_end_ms, end)
@@ -582,18 +618,19 @@ class SVAFStore:
                 INSERT INTO observations
                   (media_id, run_id, interval_id, t_start_ms, t_end_ms,
                    raw_t_start_ms, raw_t_end_ms, modality, kind, payload_json,
-                   text_norm, confidence, confidence_kind, extractor,
-                   extractor_version, model, model_hash, prompt_hash,
-                   time_precision, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   text_norm, confidence, confidence_kind, calibration_id,
+                   extractor, extractor_version, model, model_hash, prompt_hash,
+                   params_json, time_precision, status, supersedes_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     media_id, run_id, interval_id, t_start, t_end,
                     raw_t_start_ms, raw_t_end_ms, modality, kind,
                     json.dumps(payload, ensure_ascii=False), text_norm,
-                    float(confidence), confidence_kind, extractor,
-                    extractor_version, model, model_hash, prompt_hash,
-                    time_precision, status,
+                    float(confidence), confidence_kind, calibration_id,
+                    extractor, extractor_version, model, model_hash, prompt_hash,
+                    json.dumps(params, ensure_ascii=False) if params else None,
+                    time_precision, status, supersedes_id,
                 ),
             )
             observation_id = int(cur.lastrowid)
@@ -623,14 +660,19 @@ class SVAFStore:
     ) -> str:
         descriptor = {
             "media_id": media_id,
+            "run_id": run_id,
             "modality": ref.modality,
             "t_start_ms": ref.t_start_ms,
             "t_end_ms": ref.t_end_ms,
             "frame_ms": ref.frame_ms,
+            "frame_pts": ref.frame_pts,
             "frame_sha256": ref.frame_sha256,
+            "frame_w": ref.frame_w,
+            "frame_h": ref.frame_h,
             "coord_space": ref.coord_space,
             "bbox": ref.bbox,
             "track_id": ref.track_id,
+            "params": ref.params,
             "source_sha256": source_sha256,
         }
         evidence_id = hashlib.sha256(
@@ -640,16 +682,18 @@ class SVAFStore:
             """
             INSERT OR IGNORE INTO evidence
               (id, media_id, run_id, modality, t_start_ms, t_end_ms,
-               frame_ms, frame_sha256, coord_space, bbox_json, track_id,
-               source_sha256)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               frame_ms, frame_pts, frame_sha256, frame_w, frame_h,
+               coord_space, bbox_json, track_id, source_sha256, params_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 evidence_id, media_id, run_id, ref.modality,
-                ref.t_start_ms, ref.t_end_ms, ref.frame_ms,
-                ref.frame_sha256, ref.coord_space,
+                ref.t_start_ms, ref.t_end_ms, ref.frame_ms, ref.frame_pts,
+                ref.frame_sha256, ref.frame_w, ref.frame_h,
+                ref.coord_space,
                 json.dumps(ref.bbox) if ref.bbox is not None else None,
                 ref.track_id, source_sha256,
+                json.dumps(ref.params, ensure_ascii=False) if ref.params else None,
             ),
         )
         return evidence_id
@@ -723,11 +767,14 @@ class SVAFStore:
         reason: str | None = None,
         confidence: float | None = None,
         confidence_kind: str | None = None,
+        extractor: str | None = None,
     ) -> None:
         if layer not in LAYERS:
             raise StoreError(f"invalid coverage layer: {layer}")
         if status not in STATUSES:
             raise StoreError(f"invalid coverage status: {status}")
+        if confidence_kind is not None and confidence_kind not in CONFIDENCE_KINDS:
+            raise StoreError(f"invalid confidence_kind: {confidence_kind}")
         if t_start_ms < 0 or t_end_ms <= t_start_ms:
             raise StoreError(f"invalid coverage segment: [{t_start_ms}, {t_end_ms})")
         if sampled_ms < 0 or sampled_ms > (t_end_ms - t_start_ms):
@@ -744,18 +791,41 @@ class SVAFStore:
                 """
                 INSERT INTO coverage_segments
                   (media_id, run_id, layer, t_start_ms, t_end_ms, status,
-                   reason, sampled_ms, observations_n, confidence, confidence_kind)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   reason, extractor, sampled_ms, observations_n, confidence,
+                   confidence_kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     self.media_id, run_id, layer, t_start_ms, t_end_ms,
-                    status, reason, int(sampled_ms), int(observations_n),
+                    status, reason, extractor, int(sampled_ms), int(observations_n),
                     confidence, confidence_kind,
                 ),
             )
 
+    def _resolve_run_id(self, run_id: int | None = None) -> int | None:
+        with self._lock:
+            if run_id is not None:
+                row = self._conn.execute(
+                    "SELECT id FROM runs WHERE id = ?", (run_id,)
+                ).fetchone()
+                if row is None:
+                    raise StoreError(f"unknown run: {run_id}")
+                return int(row["id"])
+            row = self._conn.execute(
+                "SELECT id FROM runs WHERE status = 'ready' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if row is None:
+                row = self._conn.execute(
+                    "SELECT id FROM runs ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+            return int(row["id"]) if row else None
+
     def _coverage_spans(
-        self, layer: str, start_ms: int | None = None, end_ms: int | None = None
+        self,
+        layer: str,
+        start_ms: int | None = None,
+        end_ms: int | None = None,
+        run_id: int | None = None,
     ) -> list[dict]:
         duration = self.media.get("duration_ms")
         if duration is None:
@@ -764,15 +834,20 @@ class SVAFStore:
         end_ms = int(duration) if end_ms is None else min(int(duration), int(end_ms))
         if end_ms <= start_ms:
             return []
+        resolved_run = self._resolve_run_id(run_id)
+        if resolved_run is None:
+            return [{"t_start_ms": start_ms, "t_end_ms": end_ms, "status": "missing",
+                     "sampled_ms": 0, "observations_n": 0, "reason": "no run"}]
 
         with self._lock:
             rows = self._conn.execute(
                 """
                 SELECT * FROM coverage_segments
-                WHERE media_id = ? AND layer = ?
-                ORDER BY id
+                WHERE media_id = ? AND layer = ? AND run_id = ?
+                  AND t_end_ms > ? AND t_start_ms < ?
+                ORDER BY t_start_ms, t_end_ms, id
                 """,
-                (self.media_id, layer),
+                (self.media_id, layer, resolved_run, start_ms, end_ms),
             ).fetchall()
         clipped = []
         for row in rows:
@@ -785,10 +860,16 @@ class SVAFStore:
                      "sampled_ms": 0, "observations_n": 0, "reason": None}]
 
         points = {start_ms, end_ms}
-        for s, e, _ in clipped:
+        by_start: dict[int, list] = {}
+        by_end: dict[int, list] = {}
+        by_id: dict[int, object] = {}
+        for s, e, row in clipped:
             points.add(s)
             points.add(e)
-        ordered = sorted(points)
+            by_start.setdefault(s, []).append(row)
+            by_end.setdefault(e, []).append(row)
+            by_id[row["id"]] = row
+
         priority = {
             "error": 0,
             "missing": 1,
@@ -797,29 +878,37 @@ class SVAFStore:
             "complete": 4,
             "empty": 4,
         }
+        active: set[int] = set()
         spans = []
+        ordered = sorted(points)
         for a, b in zip(ordered, ordered[1:]):
             if b <= a:
                 continue
-            candidates = [
-                row for s, e, row in clipped
-                if s < b and e > a
-            ]
-            if not candidates:
+            for row in by_end.get(a, ()):  # half-open: end == a is no longer active
+                active.discard(row["id"])
+            for row in by_start.get(a, ()):
+                active.add(row["id"])
+            if not active:
                 spans.append({"t_start_ms": a, "t_end_ms": b, "status": "missing",
                               "sampled_ms": 0, "observations_n": 0, "reason": None})
                 continue
-            row = max(candidates, key=lambda r: (priority.get(r["status"], 1), r["id"]))
+            row = max(
+                (by_id[rid] for rid in active),
+                key=lambda r: (priority.get(r["status"], 1), r["id"]),
+            )
             sampled = int(row["sampled_ms"] or 0)
             row_len = max(1, int(row["t_end_ms"]) - int(row["t_start_ms"]))
             overlap = b - a
             effective_sampled = min(overlap, round(sampled * overlap / row_len))
+            effective_obs = round(
+                int(row["observations_n"] or 0) * overlap / row_len
+            )
             spans.append({
                 "t_start_ms": a,
                 "t_end_ms": b,
                 "status": row["status"],
                 "sampled_ms": effective_sampled,
-                "observations_n": int(row["observations_n"] or 0),
+                "observations_n": effective_obs,
                 "reason": row["reason"],
                 "run_id": row["run_id"],
             })
@@ -840,11 +929,12 @@ class SVAFStore:
                 merged.append(dict(span))
         return merged
 
-    def coverage_summary(self) -> dict:
+    def coverage_summary(self, run_id: int | None = None) -> dict:
         duration = self.media.get("duration_ms")
+        resolved_run = self._resolve_run_id(run_id)
         result: dict[str, dict] = {}
         for layer in LAYERS:
-            spans = self._coverage_spans(layer)
+            spans = self._coverage_spans(layer, run_id=resolved_run)
             totals = {
                 "complete_ms": 0,
                 "empty_ms": 0,
@@ -896,13 +986,24 @@ class SVAFStore:
         *,
         limit: int = 100,
         cursor: str | None = None,
+        run_id: int | None = None,
     ) -> dict:
+        if self.media.get("duration_ms") is None:
+            return {
+                "count": 0,
+                "gaps": [],
+                "next_cursor": None,
+                "duration_unknown": True,
+            }
         layers = [layer] if layer else list(LAYERS)
+        resolved_run = self._resolve_run_id(run_id)
         gaps: list[dict] = []
         for name in layers:
             if name not in LAYERS:
                 raise StoreError(f"invalid coverage layer: {name}")
-            spans = self._coverage_spans(name)
+            spans = self._merge_spans(
+                self._coverage_spans(name, run_id=resolved_run)
+            )
             for span in spans:
                 if span["status"] in ("missing", "error"):
                     gaps.append({
@@ -920,16 +1021,21 @@ class SVAFStore:
         return {"count": len(gaps), "gaps": page, "next_cursor": next_cursor}
 
     def coverage_in_range(
-        self, start_ms: int, end_ms: int, layer: str | None = None
+        self,
+        start_ms: int,
+        end_ms: int,
+        layer: str | None = None,
+        run_id: int | None = None,
     ) -> dict:
         if end_ms <= start_ms:
             raise StoreError("coverage range must be non-empty")
         layers = [layer] if layer else list(LAYERS)
+        resolved_run = self._resolve_run_id(run_id)
         out = {}
         for name in layers:
             if name not in LAYERS:
                 raise StoreError(f"invalid coverage layer: {name}")
-            spans = self._coverage_spans(name, start_ms, end_ms)
+            spans = self._coverage_spans(name, start_ms, end_ms, run_id=resolved_run)
             total = sum(s["t_end_ms"] - s["t_start_ms"] for s in spans)
             skipped = sum(
                 s["t_end_ms"] - s["t_start_ms"]
@@ -959,41 +1065,67 @@ class SVAFStore:
                 "runs": count("runs"),
             }
 
-    def timeline(self, start_ms: int, end_ms: int, *, limit: int = 100) -> dict:
+    def timeline(
+        self,
+        start_ms: int,
+        end_ms: int,
+        *,
+        limit: int = 100,
+        run_id: int | None = None,
+    ) -> dict:
         if start_ms < 0 or end_ms <= start_ms:
             raise StoreError("timeline range must be non-empty")
         limit = max(1, min(int(limit), 500))
+        resolved_run = self._resolve_run_id(run_id)
+        run_clause = " AND (? IS NULL OR run_id = ?)"
+        run_params = (resolved_run, resolved_run)
         with self._lock:
+            total_intervals = int(self._conn.execute(
+                "SELECT COUNT(*) FROM intervals WHERE media_id = ? "
+                "AND start_ms < ? AND end_ms > ?" + run_clause,
+                (self.media_id, end_ms, start_ms, *run_params),
+            ).fetchone()[0])
             intervals = self._conn.execute(
-                """
-                SELECT * FROM intervals
-                WHERE media_id = ? AND start_ms < ? AND end_ms > ?
-                ORDER BY start_ms, end_ms, id
-                LIMIT ?
-                """,
-                (self.media_id, end_ms, start_ms, limit),
+                "SELECT * FROM intervals WHERE media_id = ? "
+                "AND start_ms < ? AND end_ms > ?" + run_clause +
+                " ORDER BY start_ms, end_ms, id LIMIT ?",
+                (self.media_id, end_ms, start_ms, *run_params, limit),
             ).fetchall()
+            total_observations = int(self._conn.execute(
+                "SELECT COUNT(*) FROM observations WHERE media_id = ? "
+                "AND status != 'retracted' "
+                "AND t_start_ms < ? "
+                "AND (t_end_ms > ? OR (t_end_ms = t_start_ms AND t_start_ms >= ?))"
+                + run_clause,
+                (self.media_id, end_ms, start_ms, start_ms, *run_params),
+            ).fetchone()[0])
             observations = self._conn.execute(
-                """
-                SELECT * FROM observations
-                WHERE media_id = ? AND t_start_ms < ? AND t_end_ms > ?
-                ORDER BY t_start_ms, t_end_ms, id
-                LIMIT ?
-                """,
-                (self.media_id, end_ms, start_ms, limit),
+                "SELECT * FROM observations WHERE media_id = ? "
+                "AND status != 'retracted' "
+                "AND t_start_ms < ? "
+                "AND (t_end_ms > ? OR (t_end_ms = t_start_ms AND t_start_ms >= ?))"
+                + run_clause +
+                " ORDER BY t_start_ms, t_end_ms, id LIMIT ?",
+                (self.media_id, end_ms, start_ms, start_ms, *run_params, limit),
             ).fetchall()
         obs_out = []
         for row in observations:
             item = dict(row)
             item["payload"] = json.loads(item.pop("payload_json"))
             obs_out.append(item)
+        truncated = total_intervals > limit or total_observations > limit
         return {
             "from_ms": start_ms,
             "to_ms": end_ms,
+            "run_id": resolved_run,
             "intervals": [dict(row) for row in intervals],
             "observations": obs_out,
+            "total_intervals": total_intervals,
+            "total_observations": total_observations,
             "counts": {"intervals": len(intervals), "observations": len(obs_out)},
             "limit": limit,
+            "truncated": truncated,
+            "next_cursor": str(limit) if truncated else None,
         }
 
     def export_v1_json(self, path: Path) -> Path:

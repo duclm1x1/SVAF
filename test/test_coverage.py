@@ -109,3 +109,47 @@ def test_invalid_status_is_rejected(tmp_path):
             status="bogus",
         )
     store.close()
+
+def test_adjacent_missing_segments_merge_into_one_gap(tmp_path):
+    store, run = _store_with_media(tmp_path)
+    store.add_coverage_segment(
+        run_id=run, layer="text", t_start_ms=0, t_end_ms=4000, status="missing"
+    )
+    store.add_coverage_segment(
+        run_id=run, layer="text", t_start_ms=4000, t_end_ms=9000, status="missing"
+    )
+    gaps = store.coverage_gaps("text")["gaps"]
+    assert gaps == [
+        {"t_start_ms": 0, "t_end_ms": 9000, "layer": "text",
+         "status": "missing", "reason": None}
+    ]
+    store.close()
+
+
+def test_coverage_spans_cover_the_whole_duration(tmp_path):
+    store, run = _store_with_media(tmp_path)
+    store.add_coverage_segment(
+        run_id=run, layer="text", t_start_ms=0, t_end_ms=3000, status="complete"
+    )
+    store.add_coverage_segment(
+        run_id=run, layer="text", t_start_ms=3000, t_end_ms=6000, status="partial",
+        sampled_ms=1500,
+    )
+    store.add_coverage_segment(
+        run_id=run, layer="text", t_start_ms=6000, t_end_ms=9000, status="missing"
+    )
+    spans = store._coverage_spans("text")
+    assert sum(s["t_end_ms"] - s["t_start_ms"] for s in spans) == 9000
+    store.close()
+
+def test_coverage_10k_segments_is_linear_and_complete(tmp_path):
+    store, run = _store_with_media(tmp_path, duration_ms=10000)
+    for i in range(10000):
+        store.add_coverage_segment(
+            run_id=run, layer="text", t_start_ms=i, t_end_ms=i + 1,
+            status="complete",
+        )
+    summary = store.coverage_summary()
+    assert summary["text"]["ratio"] == 1.0
+    assert store.coverage_gaps("text")["gaps"] == []
+    store.close()

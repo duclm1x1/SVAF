@@ -311,7 +311,12 @@ def cmd_store_export(args) -> int:
     store = SVAFStore.open(Path(args.db_path))
     try:
         out = store.export_v1_json(Path(args.json_path))
-        _emit({"status": "success", "path": str(out)}, args.pretty)
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        _emit({
+            "status": "success",
+            "path": str(out),
+            "omitted_intervals": int(doc.get("x_svaf_v2", {}).get("omitted_intervals", 0)),
+        }, args.pretty)
     finally:
         store.close()
     return 0

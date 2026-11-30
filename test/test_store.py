@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from pathlib import Path
 
@@ -165,4 +166,139 @@ def test_invalid_confidence_is_rejected(tmp_path):
             confidence=1.5, confidence_kind="model_score",
             extractor="asr", extractor_version="1",
         )
+    store.close()
+
+def test_two_runs_are_isolated(tmp_path):
+    store = SVAFStore.create(tmp_path / "runs.svaf", source_path="v.mp4", duration_ms=9000)
+    run1 = store.create_run(profile="fast", config={})
+    interval1 = store.add_interval(0, 9000, run_id=run1)
+    store.add_coverage_segment(
+        run_id=run1, layer="text", t_start_ms=0, t_end_ms=9000, status="complete"
+    )
+    store.finish_run(run1, "ready")
+
+    run2 = store.create_run(profile="fast", config={})
+    store.add_interval(0, 9000, run_id=run2)  # same interval is legal in a new run
+    store.add_coverage_segment(
+        run_id=run2, layer="text", t_start_ms=0, t_end_ms=9000, status="missing"
+    )
+    store.finish_run(run2, "ready")
+
+    assert store.coverage_summary(run_id=run1)["text"]["ratio"] == 1.0
+    assert store.coverage_summary(run_id=run2)["text"]["ratio"] == 0.0
+    assert store.coverage_summary()["text"]["ratio"] == 0.0  # latest ready run
+    assert store.timeline(0, 9000)["total_intervals"] == 1
+    assert store.timeline(0, 9000, run_id=run1)["total_intervals"] == 1
+    assert interval1 != store.timeline(0, 9000)["intervals"][0]["id"]
+    out = tmp_path / "runs.v1.json"
+    store.export_v1_json(out)
+    assert len(json.loads(out.read_text(encoding="utf-8"))["events"]) == 1
+    store.close()
+
+
+def test_boundary_slop_clamps_near_word_and_quarantines_far(tmp_path):
+    store = SVAFStore.create(tmp_path / "slop.svaf", source_path="v.mp4", duration_ms=9000)
+    run = store.create_run(profile="fast", config={})
+    interval = store.add_interval(1000, 2000, run_id=run)
+
+    near = store.add_observation(
+        interval, media_id=store.media_id, run_id=run,
+        raw_t_start_ms=800, raw_t_end_ms=900,
+        modality="speech", kind="word", payload={"text": "near"},
+        confidence=0.8, confidence_kind="model_score",
+        extractor="asr", extractor_version="1",
+    )
+    far = store.add_observation(
+        interval, media_id=store.media_id, run_id=run,
+        raw_t_start_ms=600, raw_t_end_ms=700,
+        modality="speech", kind="word", payload={"text": "far"},
+        confidence=0.8, confidence_kind="model_score",
+        extractor="asr", extractor_version="1",
+    )
+
+    near_row = next(o for o in store.observations(interval) if o["id"] == near)
+    far_row = next(o for o in store.observations(interval) if o["id"] == far)
+    assert near_row["status"] == "active"
+    assert near_row["t_start_ms"] == near_row["t_end_ms"] == 1000
+    assert near_row["time_precision"] == "point"
+    assert near_row["raw_t_start_ms"] == 800
+    assert far_row["status"] == "quarantined"
+    assert far_row["t_start_ms"] == far_row["t_end_ms"] == 1000
+    assert far_row["time_precision"] == "point"
+    store.close()
+
+
+def test_evidence_distinguishes_frame_geometry_and_params(tmp_path):
+    store = SVAFStore.create(tmp_path / "ev.svaf", source_path="v.mp4", duration_ms=9000)
+    run = store.create_run(profile="fast", config={})
+    interval = store.add_interval(0, 9000, run_id=run)
+    a = store.add_observation(
+        interval, media_id=store.media_id, run_id=run,
+        raw_t_start_ms=1000, raw_t_end_ms=1000,
+        modality="text", kind="ocr", payload={"text": "A"},
+        confidence=0.9, confidence_kind="model_score",
+        extractor="ocr", extractor_version="1", time_precision="point",
+        evidence=[EvidenceRef(modality="text", t_start_ms=1000, t_end_ms=1000,
+                               frame_w=1280, frame_h=720, params={"box": 1})],
+    )
+    b = store.add_observation(
+        interval, media_id=store.media_id, run_id=run,
+        raw_t_start_ms=1000, raw_t_end_ms=1000,
+        modality="text", kind="ocr", payload={"text": "B"},
+        confidence=0.9, confidence_kind="model_score",
+        extractor="ocr", extractor_version="1", time_precision="point",
+        evidence=[EvidenceRef(modality="text", t_start_ms=1000, t_end_ms=1000,
+                               frame_w=640, frame_h=360, params={"box": 2})],
+    )
+    assert len(store.evidence_for(a)) == 1
+    assert len(store.evidence_for(b)) == 1
+    assert store.evidence_for(a)[0]["id"] != store.evidence_for(b)[0]["id"]
+    store.close()
+
+def test_failed_open_releases_file(tmp_path):
+    db = tmp_path / "future.svaf"
+    conn = sqlite3.connect(db)
+    conn.execute("PRAGMA journal_mode=DELETE")
+    conn.execute("PRAGMA user_version=99")
+    conn.execute("CREATE TABLE media (id INTEGER PRIMARY KEY)")
+    conn.commit()
+    conn.close()
+
+    with pytest.raises(StoreError):
+        SVAFStore.open(db)
+    db.unlink()  # must not be locked or mutated into WAL by the failed open
+
+
+def test_partial_schema_is_rejected(tmp_path):
+    db = tmp_path / "partial.svaf"
+    with SVAFStore.create(db, source_path="v.mp4", duration_ms=9000):
+        pass
+    with sqlite3.connect(db) as conn:
+        conn.execute("DROP TABLE coverage_segments")
+    with pytest.raises(StoreError, match="coverage_segments"):
+        SVAFStore.open(db)
+
+def test_timeline_truncation_and_point_at_start(tmp_path):
+    store = SVAFStore.create(tmp_path / "timeline.svaf", source_path="v.mp4", duration_ms=9000)
+    run = store.create_run(profile="fast", config={})
+    intervals = []
+    for i in range(150):
+        start = i * 50
+        intervals.append(store.add_interval(start, start + 50, run_id=run))
+    store.add_observation(
+        intervals[100], media_id=store.media_id, run_id=run,
+        raw_t_start_ms=5000, raw_t_end_ms=5000,
+        modality="text", kind="ocr", payload={"text": "AT 5000"},
+        confidence=0.9, confidence_kind="model_score",
+        extractor="ocr", extractor_version="1", time_precision="point",
+    )
+
+    page = store.timeline(0, 9000, limit=50)
+    assert page["truncated"] is True
+    assert page["total_intervals"] == 150
+    assert page["next_cursor"] == "50"
+    assert any(
+        o["t_start_ms"] == 5000 and o["t_end_ms"] == 5000
+        for o in page["observations"]
+    )
     store.close()

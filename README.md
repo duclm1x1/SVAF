@@ -168,7 +168,7 @@ python python/svaf_cli.py store-coverage output/episode.svaf --layer text
 python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.json
 ```
 
-MCP resources (read-only, paginated):
+MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 
 - `svaf://{index_id}/manifest`
 - `svaf://{index_id}/coverage`

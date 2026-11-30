@@ -55,11 +55,11 @@ VISION_MODEL = os.environ.get("SVAF_VISION_MODEL", "claude-haiku-4-5-20251001")
 mcp = MCPServer(
     "svaf_mcp",
     version="1.0.1",
+    subscriptions=False,
     instructions=(
         "SVAF MCP turns any video URL or local file into a compact, "
-        "AI-queryable semantic document at 97-99% token reduction vs raw pixels. "
-        "Use svaf_ingest_video first to convert a video, then use the other tools "
-        "to search, seek, or summarize its content."
+        "AI-queryable semantic document. Use svaf_ingest_video first to convert "
+        "a video, then use the other tools to search, seek, or summarize its content."
     ),
 )
 

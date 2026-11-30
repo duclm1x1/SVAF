@@ -45,3 +45,14 @@ def test_index_id_traversal_and_reserved_names_are_rejected(index_id, tmp_path, 
     monkeypatch.setattr(svaf_mcp_server, "SVAF_DIR", tmp_path)
     with pytest.raises((ValueError, FileNotFoundError)):
         svaf_mcp_server._resolve_index(index_id)
+
+def test_resources_subscription_capability_is_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(svaf_mcp_server, "SVAF_DIR", tmp_path)
+
+    async def scenario():
+        async with Client(svaf_mcp_server.mcp) as client:
+            return client.server_capabilities
+
+    caps = asyncio.run(scenario())
+    assert caps.resources is not None
+    assert caps.resources.subscribe is False
