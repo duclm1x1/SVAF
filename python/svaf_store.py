@@ -10,12 +10,29 @@ import hashlib
 import json
 import sqlite3
 import threading
+import unicodedata
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
 SCHEMA_VERSION = 2
+CONFIDENCE_KINDS = {"model_score", "calibrated", "heuristic"}
+TIME_PRECISIONS = {"point", "range"}
+RUN_STATUSES = {"building", "ready", "failed", "cancelled"}
+
+
+@dataclass(frozen=True)
+class EvidenceRef:
+    modality: str
+    t_start_ms: int
+    t_end_ms: int
+    frame_ms: int | None = None
+    frame_sha256: str | None = None
+    coord_space: str | None = None
+    bbox: list[list[float]] | None = None
+    track_id: str | None = None
 
 
 class StoreError(RuntimeError):
@@ -253,6 +270,14 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _normalize_text(text: str) -> str:
+    """NFC→NFD, strip combining marks, đ→d, lowercase; for FTS shadow text."""
+    text = unicodedata.normalize("NFD", text)
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
+    text = text.replace("đ", "d").replace("Đ", "D")
+    return " ".join(text.lower().split())
+
+
 def _connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
@@ -390,6 +415,286 @@ class SVAFStore:
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             self._conn.execute("VACUUM INTO ?", (str(destination),))
         return destination
+
+    # ── Runs ────────────────────────────────────────────────────────────────
+
+    def create_run(self, *, profile: str, config: dict) -> int:
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                """
+                INSERT INTO runs
+                  (status, profile, config_json, started_at)
+                VALUES ('building', ?, ?, ?)
+                """,
+                (profile, json.dumps(config, ensure_ascii=False), _utc_now()),
+            )
+            return int(cur.lastrowid)
+
+    def finish_run(
+        self, run_id: int, status: str, *, cost_usd: float | None = None
+    ) -> None:
+        if status not in RUN_STATUSES:
+            raise StoreError(f"invalid run status: {status}")
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                """
+                UPDATE runs
+                SET status = ?, finished_at = ?, cost_usd = ?
+                WHERE id = ?
+                """,
+                (status, _utc_now(), cost_usd, run_id),
+            )
+            if cur.rowcount != 1:
+                raise StoreError(f"unknown run: {run_id}")
+
+    # ── Intervals ───────────────────────────────────────────────────────────
+
+    def add_interval(
+        self,
+        start_ms: int,
+        end_ms: int,
+        *,
+        run_id: int,
+        parent_id: int | None = None,
+        kind: str = "shot",
+        level: int = 0,
+    ) -> int:
+        if start_ms < 0 or end_ms <= start_ms:
+            raise StoreError(f"invalid interval: [{start_ms}, {end_ms})")
+        media_id = self.media_id
+        with self._lock, self._conn:
+            if parent_id is not None:
+                parent = self._conn.execute(
+                    "SELECT media_id FROM intervals WHERE id = ?", (parent_id,)
+                ).fetchone()
+                if parent is None or parent["media_id"] != media_id:
+                    raise StoreError(f"unknown parent interval: {parent_id}")
+            overlap = self._conn.execute(
+                """
+                SELECT 1 FROM intervals
+                WHERE media_id = ? AND level = ?
+                  AND start_ms < ? AND end_ms > ?
+                LIMIT 1
+                """,
+                (media_id, level, end_ms, start_ms),
+            ).fetchone()
+            if overlap:
+                raise StoreError(
+                    f"interval overlaps an existing level-{level} interval"
+                )
+            cur = self._conn.execute(
+                """
+                INSERT INTO intervals
+                  (media_id, run_id, parent_id, start_ms, end_ms, kind, level)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (media_id, run_id, parent_id, start_ms, end_ms, kind, level),
+            )
+            return int(cur.lastrowid)
+
+    # ── Observations and evidence ───────────────────────────────────────────
+
+    def add_observation(
+        self,
+        interval_id: int | None,
+        *,
+        media_id: int,
+        run_id: int,
+        raw_t_start_ms: int,
+        raw_t_end_ms: int,
+        modality: str,
+        kind: str,
+        payload: dict,
+        confidence: float,
+        confidence_kind: str,
+        extractor: str,
+        extractor_version: str,
+        time_precision: str = "range",
+        model: str | None = None,
+        model_hash: str | None = None,
+        prompt_hash: str | None = None,
+        evidence: list[EvidenceRef] | None = None,
+    ) -> int:
+        if media_id != self.media_id:
+            raise StoreError("observation media does not match store media")
+        if raw_t_start_ms < 0 or raw_t_end_ms < raw_t_start_ms:
+            raise StoreError(
+                f"invalid observation time: [{raw_t_start_ms}, {raw_t_end_ms})"
+            )
+        if not 0.0 <= float(confidence) <= 1.0:
+            raise StoreError("confidence must be in [0, 1]")
+        if confidence_kind not in CONFIDENCE_KINDS:
+            raise StoreError(f"invalid confidence_kind: {confidence_kind}")
+        if time_precision not in TIME_PRECISIONS:
+            raise StoreError(f"invalid time_precision: {time_precision}")
+        if raw_t_end_ms == raw_t_start_ms and time_precision != "point":
+            raise StoreError("zero-length observation must be time_precision='point'")
+
+        media = self.media
+        source_sha = media.get("sha256")
+
+        with self._lock, self._conn:
+            run = self._conn.execute(
+                "SELECT 1 FROM runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            if run is None:
+                raise StoreError(f"unknown run: {run_id}")
+
+            t_start = raw_t_start_ms
+            t_end = raw_t_end_ms
+            status = "active"
+            if interval_id is not None:
+                interval = self._conn.execute(
+                    "SELECT media_id, start_ms, end_ms FROM intervals WHERE id = ?",
+                    (interval_id,),
+                ).fetchone()
+                if interval is None or interval["media_id"] != media_id:
+                    raise StoreError(f"unknown interval: {interval_id}")
+                start, end = interval["start_ms"], interval["end_ms"]
+                if raw_t_end_ms <= start or raw_t_start_ms >= end:
+                    status = "quarantined"
+                    t_start = t_end = min(max(start, raw_t_start_ms), end)
+                else:
+                    t_start = max(raw_t_start_ms, start)
+                    t_end = min(raw_t_end_ms, end)
+                    if t_end == t_start:
+                        time_precision = "point"
+
+            text_norm = None
+            raw_text = payload.get("text")
+            if isinstance(raw_text, str) and raw_text.strip():
+                text_norm = _normalize_text(raw_text)
+
+            cur = self._conn.execute(
+                """
+                INSERT INTO observations
+                  (media_id, run_id, interval_id, t_start_ms, t_end_ms,
+                   raw_t_start_ms, raw_t_end_ms, modality, kind, payload_json,
+                   text_norm, confidence, confidence_kind, extractor,
+                   extractor_version, model, model_hash, prompt_hash,
+                   time_precision, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    media_id, run_id, interval_id, t_start, t_end,
+                    raw_t_start_ms, raw_t_end_ms, modality, kind,
+                    json.dumps(payload, ensure_ascii=False), text_norm,
+                    float(confidence), confidence_kind, extractor,
+                    extractor_version, model, model_hash, prompt_hash,
+                    time_precision, status,
+                ),
+            )
+            observation_id = int(cur.lastrowid)
+
+            for ref in evidence or []:
+                evidence_id = self._add_evidence(
+                    media_id=media_id, run_id=run_id, source_sha256=source_sha,
+                    ref=ref,
+                )
+                self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO observation_evidence
+                      (observation_id, evidence_id, stance)
+                    VALUES (?, ?, 'support')
+                    """,
+                    (observation_id, evidence_id),
+                )
+            return observation_id
+
+    def _add_evidence(
+        self,
+        *,
+        media_id: int,
+        run_id: int,
+        source_sha256: str | None,
+        ref: EvidenceRef,
+    ) -> str:
+        descriptor = {
+            "media_id": media_id,
+            "modality": ref.modality,
+            "t_start_ms": ref.t_start_ms,
+            "t_end_ms": ref.t_end_ms,
+            "frame_ms": ref.frame_ms,
+            "frame_sha256": ref.frame_sha256,
+            "coord_space": ref.coord_space,
+            "bbox": ref.bbox,
+            "track_id": ref.track_id,
+            "source_sha256": source_sha256,
+        }
+        evidence_id = hashlib.sha256(
+            json.dumps(descriptor, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        self._conn.execute(
+            """
+            INSERT OR IGNORE INTO evidence
+              (id, media_id, run_id, modality, t_start_ms, t_end_ms,
+               frame_ms, frame_sha256, coord_space, bbox_json, track_id,
+               source_sha256)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                evidence_id, media_id, run_id, ref.modality,
+                ref.t_start_ms, ref.t_end_ms, ref.frame_ms,
+                ref.frame_sha256, ref.coord_space,
+                json.dumps(ref.bbox) if ref.bbox is not None else None,
+                ref.track_id, source_sha256,
+            ),
+        )
+        return evidence_id
+
+    def observations(
+        self,
+        interval_id: int | None = None,
+        *,
+        modality: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict]:
+        limit = max(1, min(int(limit), 1000))
+        offset = max(0, int(offset))
+        sql = [
+            "SELECT * FROM observations WHERE media_id = ? AND status != 'retracted'"
+        ]
+        params: list[Any] = [self.media_id]
+        if interval_id is not None:
+            sql.append("AND interval_id = ?")
+            params.append(interval_id)
+        if modality is not None:
+            sql.append("AND modality = ?")
+            params.append(modality)
+        sql.append("ORDER BY t_start_ms, t_end_ms, id LIMIT ? OFFSET ?")
+        params.extend([limit, offset])
+        with self._lock:
+            rows = self._conn.execute(" ".join(sql), params).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["payload"] = json.loads(item.pop("payload_json"))
+            if item.get("bbox_json") is not None:
+                item["bbox"] = json.loads(item["bbox_json"])
+            result.append(item)
+        return result
+
+    def evidence_for(self, observation_id: int) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT e.* FROM evidence e
+                JOIN observation_evidence oe ON oe.evidence_id = e.id
+                WHERE oe.observation_id = ?
+                ORDER BY e.t_start_ms, e.id
+                """,
+                (observation_id,),
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            if item.get("bbox_json") is not None:
+                item["bbox"] = json.loads(item["bbox_json"])
+            if item.get("params_json") is not None:
+                item["params"] = json.loads(item["params_json"])
+            result.append(item)
+        return result
 
     def close(self) -> None:
         with self._lock:

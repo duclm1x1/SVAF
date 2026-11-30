@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from svaf_store import SCHEMA_VERSION, SVAFStore, StoreError
+from svaf_store import EvidenceRef, SCHEMA_VERSION, SVAFStore, StoreError
 
 
 def test_create_open_and_user_version(tmp_path):
@@ -66,3 +66,103 @@ def test_pack_produces_standalone_file(tmp_path):
         store.pack(dest)
     with SVAFStore.open(dest) as store:
         assert store.media["duration_ms"] == 9000
+
+def _store_with_run(tmp_path):
+    store = SVAFStore.create(tmp_path / "x.svaf", source_path="v.mp4", duration_ms=9000)
+    run = store.create_run(profile="fast", config={})
+    return store, run
+
+
+def test_interval_and_observation_with_evidence(tmp_path):
+    store, run = _store_with_run(tmp_path)
+    a = store.add_interval(0, 4000, run_id=run, kind="scene")
+    b = store.add_interval(4000, 9000, run_id=run, parent_id=a, kind="scene")
+
+    obs = store.add_observation(
+        b, media_id=store.media_id, run_id=run,
+        raw_t_start_ms=4200, raw_t_end_ms=5000,
+        modality="speech", kind="word", payload={"text": "hello"},
+        confidence=0.9, confidence_kind="model_score",
+        extractor="faster-whisper", extractor_version="1.2.1",
+        evidence=[EvidenceRef(modality="speech", t_start_ms=4200, t_end_ms=5000)],
+    )
+
+    assert store.observations(b)[0]["payload"] == {"text": "hello"}
+    assert store.evidence_for(obs)[0]["modality"] == "speech"
+    store.close()
+
+
+def test_boundary_crossing_word_is_clamped_and_raw_preserved(tmp_path):
+    store, run = _store_with_run(tmp_path)
+    interval = store.add_interval(753000, 755000, run_id=run)
+
+    obs = store.add_observation(
+        interval, media_id=store.media_id, run_id=run,
+        raw_t_start_ms=752800, raw_t_end_ms=755200,
+        modality="speech", kind="word", payload={"text": "xin chào"},
+        confidence=0.8, confidence_kind="model_score",
+        extractor="asr", extractor_version="1",
+    )
+    row = store.observations(interval)[0]
+
+    assert row["id"] == obs
+    assert row["t_start_ms"] == 753000
+    assert row["t_end_ms"] == 755000
+    assert row["raw_t_start_ms"] == 752800
+    assert row["raw_t_end_ms"] == 755200
+    assert row["text_norm"] == "xin chao"
+    store.close()
+
+
+def test_point_observation_is_allowed(tmp_path):
+    store, run = _store_with_run(tmp_path)
+    interval = store.add_interval(0, 4000, run_id=run)
+    store.add_observation(
+        interval, media_id=store.media_id, run_id=run,
+        raw_t_start_ms=1000, raw_t_end_ms=1000,
+        modality="text", kind="ocr", payload={"text": "SCENE ONE"},
+        confidence=0.99, confidence_kind="model_score",
+        extractor="rapidocr", extractor_version="3",
+        time_precision="point",
+    )
+    assert store.observations(interval)[0]["time_precision"] == "point"
+    store.close()
+
+
+def test_observation_outside_interval_is_quarantined(tmp_path):
+    store, run = _store_with_run(tmp_path)
+    interval = store.add_interval(0, 4000, run_id=run)
+    obs = store.add_observation(
+        interval, media_id=store.media_id, run_id=run,
+        raw_t_start_ms=5000, raw_t_end_ms=6000,
+        modality="speech", kind="word", payload={"text": "outside"},
+        confidence=0.5, confidence_kind="heuristic",
+        extractor="asr", extractor_version="1",
+    )
+    row = store.observations(interval)[0]
+    assert row["id"] == obs
+    assert row["status"] == "quarantined"
+    assert row["raw_t_start_ms"] == 5000
+    store.close()
+
+
+def test_overlapping_interval_is_rejected(tmp_path):
+    store, run = _store_with_run(tmp_path)
+    store.add_interval(0, 4000, run_id=run)
+    with pytest.raises(StoreError, match="overlaps"):
+        store.add_interval(3000, 5000, run_id=run)
+    store.close()
+
+
+def test_invalid_confidence_is_rejected(tmp_path):
+    store, run = _store_with_run(tmp_path)
+    interval = store.add_interval(0, 4000, run_id=run)
+    with pytest.raises(StoreError, match="confidence"):
+        store.add_observation(
+            interval, media_id=store.media_id, run_id=run,
+            raw_t_start_ms=0, raw_t_end_ms=1000,
+            modality="speech", kind="word", payload={"text": "x"},
+            confidence=1.5, confidence_kind="model_score",
+            extractor="asr", extractor_version="1",
+        )
+    store.close()
