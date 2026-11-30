@@ -6,6 +6,10 @@
 # Generated SVAF output
 output/
 *.svaf.json
+*.svaf
+*.svaf-wal
+*.svaf-shm
+*.svaf.frames/
 
 # Python
 __pycache__/
