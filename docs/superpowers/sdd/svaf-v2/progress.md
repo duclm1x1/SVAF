@@ -26,3 +26,4 @@ Ruling: imported v1 documents are preserved verbatim in meta.v1_document_json fo
 Task 5 — 0744cfe | store-info/coverage/export/import CLI | `pytest -q` → 64 passed
 Task 6 — d0173a3 | MCP manifest/coverage/timeline resources + index_id allowlist | `pytest -q` → 73 passed
 Ruling: no resources/subscribe; timeline uses a path range, coverage summary is a resource, gaps/ranges stay in tools. Cost if wrong: clients wanting query-param resources use the tool fallback.
+Task 7 — ea96dcf | docs + full suite | `pytest -q` → 73 passed; `compileall` exit 0; git status clean after commit
