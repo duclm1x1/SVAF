@@ -17,3 +17,5 @@ still useful as a contract test.
 Wave 1 tasks 0–7 are defined in the blueprint; no task has been executed.
 Task 0 — 3131cfd | synthetic truth harness | `pytest -q test/test_synthetic_truth.py` → 2 passed
 Task 1 — 0ba530a | v2 schema + lifecycle + runs table | `pytest -q` → 46 passed; full suite green
+Task 2 — 4006719 | runs, intervals, observations, evidence | `pytest -q` → 52 passed
+Ruling: Task 2 methods were added on top of the Task 1 schema and the new tests were written immediately after; they pass, but this task did not have a pre-code RED. Cost if wrong: a behavior could be under-tested; the Task 2 tests cover clamping, point precision, quarantine, overlap, confidence and evidence.
