@@ -716,6 +716,16 @@ Deliverables:
 
 Acceptance: `docs/BENCHMARK.md` + synthetic truth JSON exist; `svaf doctor` has a spec.
 
+### Phase 0.5 — “12:35” vertical slice (product proof)
+
+Before storage, prove the AI-user contract on a hand-authored truth index:
+
+- `python/svaf_answer.py` — deterministic extractive answer over an existing `.svaf.json`/store fixture; no LLM required.
+- `test/test_answer_contract.py` — question at 12:35 returns a claim with exact quote, observation id, coverage-in-range, and `unknown` when no evidence.
+- `tests/fixtures/truth_1235.json` — known speech/visual/OCR at 12:35, 12:00–13:00 context, a gap at 12:40–12:42.
+
+Acceptance: the answer is structurally per-claim, cites the exact quote, and reports the gap. This is the smallest demo that proves “AI knows 12:35”, before any extractor or storage work.
+
 ### Phase 1 — Storage foundation (Wave 1; executable below)
 
 Deliverables:
