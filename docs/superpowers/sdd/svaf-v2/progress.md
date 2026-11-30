@@ -27,3 +27,11 @@ Task 5 — 0744cfe | store-info/coverage/export/import CLI | `pytest -q` → 64 
 Task 6 — d0173a3 | MCP manifest/coverage/timeline resources + index_id allowlist | `pytest -q` → 73 passed
 Ruling: no resources/subscribe; timeline uses a path range, coverage summary is a resource, gaps/ranges stay in tools. Cost if wrong: clients wanting query-param resources use the tool fallback.
 Task 7 — ea96dcf | docs + full suite | `pytest -q` → 73 passed; `compileall` exit 0; git status clean after commit
+Final review fix pass — d7eb9c1
+C1 fixed: v1 field-present coverage is partial with sampled_ms=0; absent is missing; metadata complete. Test: test_v1_point_ocr_is_partial_not_complete.
+C2 fixed: intervals/coverage/timeline/export are run-scoped; latest ready run is the default. Test: test_two_runs_are_isolated.
+C3 fixed: boundary_slop clamps near-boundary words and quarantine is point precision. Test: test_boundary_slop_clamps_near_word_and_quarantines_far.
+I1 fixed: adjacent gaps merge. I2 fixed: timeline reports totals/truncated/next_cursor; points at range start included. I3 fixed: atomic temp import; invalid doc leaves no store. I4/I5 fixed: failed open closes and required tables checked. I6 fixed: coverage sweep O(n log n); 10k summary ~0.05s. I7/I8 fixed: OCR dedupe, raw point times, motion-only visual, delta/zero-length level. I9/I10/I11/I13 fixed: point inclusion, evidence frame/params/run hash, subscriptions off, audio/tone/font truth harness.
+Ruling: imported v1 documents still export verbatim (cache echo); store-level mappings are tested separately. Cost if wrong: edited v1 docs do not reflect new v2 observations.
+Deferred minors: M10 config resolved at import/case collisions, M11 unused v1 meta rows, source_sha256 not computed for v1 imports, source_status hardcoded.
+Final: `pytest -q` → 86 passed; compileall exit 0.
