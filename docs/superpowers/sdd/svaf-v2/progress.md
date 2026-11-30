@@ -21,3 +21,5 @@ Task 2 — 4006719 | runs, intervals, observations, evidence | `pytest -q` → 5
 Ruling: Task 2 methods were added on top of the Task 1 schema and the new tests were written immediately after; they pass, but this task did not have a pre-code RED. Cost if wrong: a behavior could be under-tested; the Task 2 tests cover clamping, point precision, quarantine, overlap, confidence and evidence.
 Task 3 — b85c111 | segment coverage + gaps + in-range | `pytest -q` → 58 passed
 Ruling: coverage segments may overlap (zoom overrides); effective spans use status priority, and partial credit is divided by non-skipped duration. Cost if wrong: overlapping coverage policy must be revisited if two runs disagree.
+Task 4 — aac882b | v1 import/export full-document fidelity | `pytest -q` → 61 passed
+Ruling: imported v1 documents are preserved verbatim in meta.v1_document_json for exact export; v2-created stores export a lossy level-0 projection with x_svaf_v2.lossy. Cost if wrong: edited v1 docs do not reflect new v2 observations on export.
