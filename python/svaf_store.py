@@ -959,6 +959,43 @@ class SVAFStore:
                 "runs": count("runs"),
             }
 
+    def timeline(self, start_ms: int, end_ms: int, *, limit: int = 100) -> dict:
+        if start_ms < 0 or end_ms <= start_ms:
+            raise StoreError("timeline range must be non-empty")
+        limit = max(1, min(int(limit), 500))
+        with self._lock:
+            intervals = self._conn.execute(
+                """
+                SELECT * FROM intervals
+                WHERE media_id = ? AND start_ms < ? AND end_ms > ?
+                ORDER BY start_ms, end_ms, id
+                LIMIT ?
+                """,
+                (self.media_id, end_ms, start_ms, limit),
+            ).fetchall()
+            observations = self._conn.execute(
+                """
+                SELECT * FROM observations
+                WHERE media_id = ? AND t_start_ms < ? AND t_end_ms > ?
+                ORDER BY t_start_ms, t_end_ms, id
+                LIMIT ?
+                """,
+                (self.media_id, end_ms, start_ms, limit),
+            ).fetchall()
+        obs_out = []
+        for row in observations:
+            item = dict(row)
+            item["payload"] = json.loads(item.pop("payload_json"))
+            obs_out.append(item)
+        return {
+            "from_ms": start_ms,
+            "to_ms": end_ms,
+            "intervals": [dict(row) for row in intervals],
+            "observations": obs_out,
+            "counts": {"intervals": len(intervals), "observations": len(obs_out)},
+            "limit": limit,
+        }
+
     def export_v1_json(self, path: Path) -> Path:
         from svaf_v1_compat import export_v1_json
 

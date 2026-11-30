@@ -24,6 +24,7 @@ Env vars:
 import contextlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -31,6 +32,10 @@ from typing import Annotated, Literal, Optional
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import Field
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
 # ─── Config ────────────────────────────────────────────────────────────────────
 
@@ -112,6 +117,63 @@ def _format_event(evt: dict, index: int) -> str:
         snippet = text["onscreen"][:220]
         lines.append(f"  text: \"{snippet}\"")
     return "\n".join(lines)
+
+
+# ─── v2 resources ─────────────────────────────────────────────────────────────
+
+_INDEX_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+
+
+def _resolve_index(index_id: str) -> Path:
+    if not _INDEX_ID_RE.fullmatch(index_id):
+        raise ValueError(f"invalid index_id: {index_id!r}")
+    if index_id != index_id.rstrip(" .") or ":" in index_id:
+        raise ValueError(f"invalid index_id: {index_id!r}")
+    if index_id.split(".")[0].upper() in _RESERVED_NAMES:
+        raise ValueError(f"reserved index_id: {index_id!r}")
+    base = Path(SVAF_DIR).resolve()
+    path = (base / f"{index_id}.svaf").resolve()
+    if not path.is_relative_to(base):
+        raise ValueError(f"index_id escapes SVAF_DIR: {index_id!r}")
+    if not path.exists():
+        raise FileNotFoundError(f"no v2 index named {index_id!r}")
+    return path
+
+
+@mcp.resource("svaf://{index_id}/manifest", mime_type="application/json")
+def resource_manifest(index_id: str) -> str:
+    from svaf_store import SVAFStore
+
+    with SVAFStore.open(_resolve_index(index_id)) as store:
+        return json.dumps({
+            "schema_version": store.schema_version,
+            "svaf_id": store.meta.get("svaf_id"),
+            "media": store.media,
+            "counts": store.counts(),
+            "coverage": store.coverage_summary(),
+        }, ensure_ascii=False)
+
+
+@mcp.resource("svaf://{index_id}/coverage", mime_type="application/json")
+def resource_coverage(index_id: str) -> str:
+    from svaf_store import SVAFStore
+
+    with SVAFStore.open(_resolve_index(index_id)) as store:
+        return json.dumps(store.coverage_summary(), ensure_ascii=False)
+
+
+@mcp.resource("svaf://{index_id}/timeline/{from_ms}-{to_ms}", mime_type="application/json")
+def resource_timeline(index_id: str, from_ms: str, to_ms: str) -> str:
+    from svaf_store import SVAFStore
+
+    start, end = int(from_ms), int(to_ms)
+    with SVAFStore.open(_resolve_index(index_id)) as store:
+        return json.dumps(store.timeline(start, end, limit=100), ensure_ascii=False)
 
 
 # ─── Input Models ──────────────────────────────────────────────────────────────
