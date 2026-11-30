@@ -6,7 +6,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_DIR = ROOT / "python"
-for path in (ROOT, PYTHON_DIR):
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+for path in (ROOT, PYTHON_DIR, FIXTURES):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
