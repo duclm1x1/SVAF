@@ -113,13 +113,20 @@ main file. The full design is in `docs/BLUEPRINT-SVAF-v2.md`.
 - embedded text subtitle streams plus `.srt`/`.vtt`/`.ass` sidecars, with
   priority over OCR and text/time dedupe;
 - OCR text tracks for shots not covered by subtitles (1/2/3 frames per
-  profile), recorded as `partial` with the sampled milliseconds;
+  profile), recorded as `partial` with the sampled milliseconds — including
+  when the sample found no text;
 - ffmpeg silence/activity audio events in `balanced`/`max`, stored run-scoped
   (not clipped to shot boundaries); a missing audio stream is `skipped`;
 - optional pyannote diarization in `max` (`HF_TOKEN` required), as its own
   `speaker` coverage layer;
-- opt-in vision (`--vision`, capped by `--vision-max-frames`), with provider
-  failure recorded as `error`, never `empty`.
+- opt-in vision (`--vision`, capped by `--vision-max-frames`): one frame per
+  shot is `partial` with `sampled_ms`, shots beyond the cap are `missing`,
+  and a provider failure is `error`, never `empty`.
+
+OCR failure preserves subtitle text already extracted for the shot and splits
+coverage into `partial` (subtitle-covered spans) and `error` (unread spans),
+so crashes and caps appear in `coverage_gaps()` instead of disappearing from
+the denominator.
 
 Each layer writes observations + evidence + segment coverage. Missing
 optional extractors are recorded as `skipped` coverage with a reason. A crash

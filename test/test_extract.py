@@ -171,6 +171,18 @@ def test_chunked_asr_offsets_words_into_source_time(tmp_path, monkeypatch):
     assert [w["t_start_ms"] for w in words] == [100, 3100, 6100]
     assert all(w["text"] == "tiếng" for w in words)
     assert len(calls) == 3
+    assert all(abs(samples - 48_000) < 2_000 for samples in calls)
+
+
+@needs_ffmpeg
+def test_ocr_shot_raises_when_no_frame_can_be_extracted(tmp_path, monkeypatch):
+    generate(tmp_path, duration_ms=9000)
+    import svaf_pipeline
+
+    monkeypatch.setattr(svaf_pipeline, "_extract_frame_file", lambda *_a, **_k: None)
+
+    with pytest.raises(ExtractorUnavailable, match="OCR frame"):
+        ocr_shot(tmp_path / "synthetic.mp4", Shot(0, 3000), frames=2)
 
 
 def test_missing_asr_is_explicit(monkeypatch):

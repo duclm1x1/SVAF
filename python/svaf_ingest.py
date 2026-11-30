@@ -80,7 +80,7 @@ def _overlap_speaker(turns: list[dict], start: int, end: int) -> str | None:
     return best
 
 
-def _covered_ms(cues: list[dict], start: int, end: int) -> int:
+def _covered_ranges(cues: list[dict], start: int, end: int) -> list[tuple[int, int]]:
     spans = []
     for cue in cues:
         a = max(start, cue["t_start_ms"])
@@ -88,14 +88,31 @@ def _covered_ms(cues: list[dict], start: int, end: int) -> int:
         if b > a:
             spans.append((a, b))
     spans.sort()
-    total = 0
-    cursor = start
+    merged: list[tuple[int, int]] = []
     for a, b in spans:
-        a = max(a, cursor)
-        if b > a:
-            total += b - a
-            cursor = b
-    return total
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def _covered_ms(cues: list[dict], start: int, end: int) -> int:
+    return sum(b - a for a, b in _covered_ranges(cues, start, end))
+
+
+def _uncovered_ranges(
+    cues: list[dict], start: int, end: int
+) -> list[tuple[int, int]]:
+    gaps: list[tuple[int, int]] = []
+    cursor = start
+    for a, b in _covered_ranges(cues, start, end):
+        if a > cursor:
+            gaps.append((cursor, a))
+        cursor = max(cursor, b)
+    if cursor < end:
+        gaps.append((cursor, end))
+    return gaps
 
 
 def _write_intervals(store: SVAFStore, run: int, shots: list[Shot]) -> tuple[list[int], list[tuple[int, int, int]]]:
@@ -110,6 +127,22 @@ def _write_intervals(store: SVAFStore, run: int, shots: list[Shot]) -> tuple[lis
     return starts, intervals
 
 
+def _asr_chunk_ms(warnings: list[str]) -> int:
+    raw = os.environ.get("SVAF_ASR_CHUNK_MS")
+    if not raw:
+        return DEFAULT_ASR_CHUNK_MS
+    try:
+        value = int(raw)
+        if value <= 0:
+            raise ValueError
+        return value
+    except ValueError:
+        warnings.append(
+            f"invalid SVAF_ASR_CHUNK_MS={raw!r}; using {DEFAULT_ASR_CHUNK_MS}"
+        )
+        return DEFAULT_ASR_CHUNK_MS
+
+
 def _ingest_speech(
     store: SVAFStore,
     run: int,
@@ -118,23 +151,33 @@ def _ingest_speech(
     *,
     profile: str,
     asr_model: str | None,
+    has_audio: bool,
+    duration_ms: int,
+    chunk_ms: int,
     warnings: list[str],
 ) -> tuple[list[dict], str, str, str | None]:
     words: list[dict] = []
-    try:
-        words = transcribe_words(
-            src_path,
-            model_size=asr_model,
-            chunk_ms=int(os.environ.get("SVAF_ASR_CHUNK_MS", DEFAULT_ASR_CHUNK_MS)),
-        )
-        status = "complete" if words else "empty"
-    except ExtractorUnavailable as exc:
-        warnings.append(str(exc))
-        words = []
-        status = "skipped"
-
     turns: list[dict] = []
-    if profile == "max":
+    if not has_audio:
+        warnings.append("ASR skipped: no audio stream")
+        status = "skipped"
+    else:
+        try:
+            words = transcribe_words(
+                src_path,
+                model_size=asr_model,
+                duration_ms=duration_ms,
+                chunk_ms=chunk_ms,
+            )
+            status = "complete" if words else "empty"
+        except ExtractorUnavailable as exc:
+            warnings.append(str(exc))
+            status = "skipped"
+
+    if not has_audio:
+        speaker_status = "skipped"
+        speaker_reason = "no audio stream"
+    elif profile == "max":
         try:
             turns = diarize_words(src_path)
             speaker_status = "complete" if turns else "empty"
@@ -170,17 +213,13 @@ def _ingest_speech(
     return words, status, speaker_status, speaker_reason
 
 
-def _write_text_observations(
+def _write_subtitle_observations(
     store: SVAFStore,
     run: int,
     interval_id: int,
     shot: Shot,
-    *,
     cues: list[dict],
-    ocr: list[dict],
-    ocr_sampled_ms: int,
-    ocr_attempted: bool,
-) -> None:
+) -> int:
     count = 0
     for cue in cues:
         cue_start = max(shot.start_ms, cue["t_start_ms"])
@@ -207,7 +246,17 @@ def _write_text_observations(
                 t_end_ms=cue_end,
             )],
         )
+    return count
 
+
+def _write_ocr_observations(
+    store: SVAFStore,
+    run: int,
+    interval_id: int,
+    shot: Shot,
+    cues: list[dict],
+    ocr: list[dict],
+) -> int:
     subtitle_texts = {
         " ".join(cue["text"].casefold().split()) for cue in cues
     }
@@ -218,6 +267,7 @@ def _write_text_observations(
             continue
         grouped.setdefault(key, []).append(item)
 
+    count = 0
     for samples in grouped.values():
         best = max(samples, key=lambda item: item.get("confidence") or 0.0)
         sample_times = sorted(item["t_ms"] for item in samples)
@@ -244,17 +294,38 @@ def _write_text_observations(
                 bbox=best.get("bbox"), coord_space="pixel@1280",
             )],
         )
+    return count
 
+
+def _write_text_coverage(
+    store: SVAFStore,
+    run: int,
+    shot: Shot,
+    *,
+    cues: list[dict],
+    count: int,
+    ocr_attempted: bool,
+    ocr_sampled_ms: int,
+) -> None:
     span = shot.end_ms - shot.start_ms
     subtitle_ms = _covered_ms(cues, shot.start_ms, shot.end_ms)
-    if count:
-        sampled = min(span, subtitle_ms + ocr_sampled_ms)
+    if count or ocr_attempted:
         status = "partial"
-        reason = "subtitles + sampled OCR" if ocr_attempted else "subtitle text"
+        sampled = min(
+            span, subtitle_ms + (ocr_sampled_ms if ocr_attempted else 0)
+        )
+        if not ocr_attempted:
+            reason = "subtitle text"
+        elif cues:
+            reason = "subtitle text + sampled OCR"
+        elif count:
+            reason = "sampled OCR"
+        else:
+            reason = "sampled OCR, no text"
     else:
-        sampled = 0
         status = "empty"
-        reason = "sampled, no text" if ocr_attempted else "no subtitle text"
+        sampled = 0
+        reason = "no text source"
     store.add_coverage_segment(
         run_id=run, layer="text", t_start_ms=shot.start_ms,
         t_end_ms=shot.end_ms, status=status, sampled_ms=sampled,
@@ -265,6 +336,38 @@ def _write_text_observations(
         ),
         reason=reason,
     )
+
+
+def _write_text_failure_coverage(
+    store: SVAFStore,
+    run: int,
+    shot: Shot,
+    cues: list[dict],
+    *,
+    reason: str,
+    observations_n: int,
+) -> None:
+    """Keep subtitle-covered spans honest when OCR fails for a shot."""
+    covered = _covered_ranges(cues, shot.start_ms, shot.end_ms)
+    for index, (start, end) in enumerate(covered):
+        store.add_coverage_segment(
+            run_id=run, layer="text", t_start_ms=start, t_end_ms=end,
+            status="partial", sampled_ms=end - start,
+            observations_n=observations_n if index == 0 else 0,
+            extractor="subtitles", reason="subtitle text; OCR failed",
+        )
+    gaps = _uncovered_ranges(cues, shot.start_ms, shot.end_ms)
+    for start, end in gaps:
+        store.add_coverage_segment(
+            run_id=run, layer="text", t_start_ms=start, t_end_ms=end,
+            status="error", reason=f"OCR failed: {reason}",
+        )
+    if not covered and not gaps:
+        store.add_coverage_segment(
+            run_id=run, layer="text", t_start_ms=shot.start_ms,
+            t_end_ms=shot.end_ms, status="error",
+            reason=f"OCR failed: {reason}",
+        )
 
 
 def ingest_v2(
@@ -286,6 +389,7 @@ def ingest_v2(
     store = None
     run = None
     db_path: Path | None = None
+    created = False
     ready = False
     warnings: list[str] = []
     src_path, is_temp = get_ffmpeg_input(input_str)
@@ -295,6 +399,7 @@ def ingest_v2(
         if duration <= 0:
             raise StoreError("could not determine video duration")
         has_audio = bool(info.get("has_audio"))
+        chunk_ms = _asr_chunk_ms(warnings)
         source_sha = (
             _sha256_file(Path(src_path))
             if not str(src_path).startswith("http")
@@ -311,6 +416,7 @@ def ingest_v2(
             width=info.get("width"),
             height=info.get("height"),
         )
+        created = True
         run = store.create_run(
             profile=profile,
             config={
@@ -318,12 +424,15 @@ def ingest_v2(
                 "skip_vision": skip_vision,
                 "vision": vision and not skip_vision,
                 "vision_max_frames": vision_max_frames,
-                "asr_model": asr_model,
-                "asr_chunk_ms": int(
-                    os.environ.get("SVAF_ASR_CHUNK_MS", "600000")
-                ),
+                "asr_model": asr_model or os.environ.get("SVAF_ASR_MODEL", "tiny"),
+                "asr_chunk_ms": chunk_ms,
                 "ocr_frames": _OCR_FRAMES[profile],
                 "has_audio": has_audio,
+                "vision_key_present": bool(
+                    vision_api_key
+                    or os.environ.get("SVAF_VISION_API_KEY")
+                    or os.environ.get("ANTHROPIC_API_KEY")
+                ),
             },
         )
 
@@ -337,7 +446,9 @@ def ingest_v2(
         # ── Speech + speakers ────────────────────────────────────────────
         words, asr_status, speaker_status, speaker_reason = _ingest_speech(
             store, run, src_path, interval_ids,
-            profile=profile, asr_model=asr_model, warnings=warnings,
+            profile=profile, asr_model=asr_model,
+            has_audio=has_audio, duration_ms=duration, chunk_ms=chunk_ms,
+            warnings=warnings,
         )
         for shot, (_, _, _) in zip(shots, interval_ids):
             n_words = sum(
@@ -353,7 +464,10 @@ def ingest_v2(
                 ),
                 observations_n=n_words,
                 extractor=None if asr_status == "skipped" else "faster-whisper",
-                reason=None if asr_status != "skipped" else "ASR unavailable",
+                reason=(
+                    None if asr_status != "skipped"
+                    else ("no audio stream" if not has_audio else "ASR unavailable")
+                ),
             )
         store.add_coverage_segment(
             run_id=run, layer="speaker", t_start_ms=0, t_end_ms=duration,
@@ -362,9 +476,13 @@ def ingest_v2(
         )
 
         # ── Text: subtitles first, OCR only for uncovered shots ──────────
-        cues = extract_subtitles(
-            src_path, duration_ms=duration, warnings=warnings
-        )
+        try:
+            cues = extract_subtitles(
+                src_path, duration_ms=duration, warnings=warnings
+            )
+        except Exception as exc:  # a hung/broken subtitle read must not kill the run
+            warnings.append(f"subtitle extraction failed: {exc}")
+            cues = []
         cues_by_shot: dict[int, list[dict]] = {}
         remaining: list[tuple[Shot, int]] = []
         for shot, (_, _, interval_id) in zip(shots, interval_ids):
@@ -378,36 +496,48 @@ def ingest_v2(
             if covered < (shot.end_ms - shot.start_ms) * 0.9:
                 remaining.append((shot, interval_id))
 
+        subtitle_observations = 0
         ocr_failed = 0
         for shot, interval_id in remaining:
+            shot_cues = cues_by_shot[interval_id]
+            shot_subtitles = _write_subtitle_observations(
+                store, run, interval_id, shot, shot_cues
+            )
+            subtitle_observations += shot_subtitles
             try:
                 ocr = ocr_shot(src_path, shot, frames=_OCR_FRAMES[profile])
             except ExtractorUnavailable as exc:
                 warnings.append(str(exc))
                 ocr_failed += 1
-                store.add_coverage_segment(
-                    run_id=run, layer="text", t_start_ms=shot.start_ms,
-                    t_end_ms=shot.end_ms, status="skipped",
-                    reason=f"OCR unavailable: {exc}",
+                _write_text_failure_coverage(
+                    store, run, shot, shot_cues,
+                    reason=str(exc), observations_n=shot_subtitles,
                 )
                 continue
-            _write_text_observations(
-                store, run, interval_id, shot,
-                cues=cues_by_shot[interval_id],
-                ocr=ocr,
+            ocr_count = _write_ocr_observations(
+                store, run, interval_id, shot, shot_cues, ocr
+            )
+            _write_text_coverage(
+                store, run, shot,
+                cues=shot_cues,
+                count=shot_subtitles + ocr_count,
+                ocr_attempted=True,
                 ocr_sampled_ms=min(
                     shot.end_ms - shot.start_ms,
                     _OCR_FRAMES[profile] * _FRAME_MS,
                 ),
-                ocr_attempted=True,
             )
         for shot, (_, _, interval_id) in zip(shots, interval_ids):
             if (shot, interval_id) in remaining:
                 continue
-            _write_text_observations(
-                store, run, interval_id, shot,
-                cues=cues_by_shot[interval_id],
-                ocr=[], ocr_sampled_ms=0, ocr_attempted=False,
+            shot_cues = cues_by_shot[interval_id]
+            shot_subtitles = _write_subtitle_observations(
+                store, run, interval_id, shot, shot_cues
+            )
+            subtitle_observations += shot_subtitles
+            _write_text_coverage(
+                store, run, shot, cues=shot_cues, count=shot_subtitles,
+                ocr_attempted=False, ocr_sampled_ms=0,
             )
 
         # ── Audio events (balanced/max) ──────────────────────────────────
@@ -495,7 +625,7 @@ def ingest_v2(
                     if found == 0:
                         status, reason = "error", "vision returned no descriptions"
                     elif analysis is not None and analysis.description:
-                        status, reason = "complete", None
+                        status, reason = "partial", "1 frame sampled"
                         store.add_observation(
                             interval_id,
                             media_id=store.media_id, run_id=run,
@@ -517,14 +647,17 @@ def ingest_v2(
                             )],
                         )
                     elif analysis is not None:
-                        status, reason = "empty", "vision sampled, no description"
+                        status, reason = "partial", "vision sampled, no description"
                     else:
-                        status = "skipped"
+                        status = "missing"
                         reason = f"vision frame cap {vision_max_frames}"
                     store.add_coverage_segment(
                         run_id=run, layer="visual", t_start_ms=shot.start_ms,
                         t_end_ms=shot.end_ms, status=status,
-                        sampled_ms=min(shot.end_ms - shot.start_ms, _FRAME_MS),
+                        sampled_ms=(
+                            min(shot.end_ms - shot.start_ms, _FRAME_MS)
+                            if status == "partial" else 0
+                        ),
                         reason=reason,
                     )
             except Exception as exc:
@@ -563,10 +696,12 @@ def ingest_v2(
             "shots": len(shots),
             "words": len(words),
             "subtitles": len(cues),
+            "subtitle_observations": subtitle_observations,
             "ocr_failures": ocr_failed,
+            "projection": "ok" if json_path else "failed",
             "counts": store.counts(),
             "coverage": store.coverage_summary(),
-            "warnings": warnings,
+            "warnings": list(dict.fromkeys(warnings)),
         }
         store.close()
         store = None
@@ -580,7 +715,7 @@ def ingest_v2(
                     pass
             store.close()
             store = None
-        if db_path is not None and not ready:
+        if db_path is not None and created and not ready:
             for path in (
                 db_path,
                 Path(f"{db_path}-wal"),

@@ -56,3 +56,14 @@ Ruling: subtitle cues spanning cuts are split at shot boundaries (payload keeps 
 Ruling: text coverage is partial even when subtitles cover a shot, because OCR was not run; partial credit uses sampled_ms. Cost if wrong: subtitle-only text caps at 0.9 ratio.
 Layers extended: speech, speaker, text, visual, objects, audio, metadata, graph.
 Final: pytest -q -> 107 passed; compileall exit 0. Real probe: 10 shots, 28 words, speech 1.0, text partial sampled, audio/speaker/visual/objects skipped with reasons; v1 projection reads back 10 scenes.
+
+Phase 2 review fix pass 2 (after 73e5fe0)
+Critical fixed: OCR failure no longer drops subtitle cues. Cues are written before the OCR attempt; coverage splits into partial (subtitle spans) + error (unread spans). result.subtitle_observations counts stored pieces. Test: test_ocr_failure_preserves_subtitle_cues.
+Important fixed: OCR sampling that finds nothing is partial with sampled_ms (was empty/full credit); vision one-frame samples are partial, cap-truncated shots are missing, provider all-empty is error. Tests: test_ocr_sampling_that_finds_nothing_is_partial, test_vision_cap_marks_unlooked_shots_missing, test_vision_provider_failure_is_error_not_empty, test_vision_requires_explicit_opt_in, test_vision_fast_profile_never_calls.
+Important fixed: extract_subtitles call is guarded; sidecar/embedded subprocess timeouts raise/skip instead of killing the run; ocr_shot raises when no frame can be extracted. Test: test_ocr_shot_raises_when_no_frame_can_be_extracted.
+Important fixed: online_reader download logs go to stderr, so URL ingest stdout stays one JSON document.
+Minor fixed: vision opt-in/cap tests; chunk decode sample counts asserted; cleanup checks -shm; ASR short-circuits no-audio inputs (no model load) and records the reason; invalid SVAF_ASR_CHUNK_MS falls back with a warning; projection write is atomic (temp + os.replace) and result reports projection ok/failed; dedupe is indexed by normalized text; run config records effective ASR model/chunk and vision key presence; warnings deduped; TOCTOU cleanup only unlinks stores this run created.
+Ruling: text and visual layers never report complete from sampling. partial_credit is capped at 0.9 of sampled_ms; caps/crashes use missing/error so they enter the denominator and coverage_gaps. Cost if wrong: sampled layers cap below 1.0 until a full-frame scan exists.
+Ruling: ASR/diarization are skipped without an audio stream rather than loading a model to fail. Cost if wrong: a video with a detached audio file needs explicit preprocessing.
+Deferred: _resolve_run_id still falls back to a building run (Wave 1 contract); chunk-boundary word duplication; subtitle sidecar language suffixes; projection observation cap 1000/interval; real paid vision and pyannote behavior.
+Final: pytest -q -> 114 passed; compileall exit 0. Real probe: 10 shots, 28 words, speech 1.0, text partial (0.033 sampled), v1 projection 10 scenes, projection ok.

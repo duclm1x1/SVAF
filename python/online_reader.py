@@ -8,6 +8,7 @@ import re
 import subprocess
 import json
 import shutil
+import sys
 from urllib.parse import urlparse
 from typing import Literal
 
@@ -73,7 +74,7 @@ def _download_social(url: str) -> tuple[str, bool]:
         "-o", tmp_path,
         url,
     ]
-    print(f"[SVAF][online] Downloading via yt-dlp...")
+    print(f"[SVAF][online] Downloading via yt-dlp...", file=sys.stderr)
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     if result.returncode != 0:
         raise RuntimeError(f"yt-dlp failed: {result.stderr.strip()[-300:]}")
@@ -86,7 +87,7 @@ def _download_social(url: str) -> tuple[str, bool]:
         tmp_path = os.path.join(tmp_dir, files[0])
 
     size_mb = os.path.getsize(tmp_path) / 1_048_576
-    print(f"[SVAF][online] Downloaded: {size_mb:.1f}MB → {tmp_path}")
+    print(f"[SVAF][online] Downloaded: {size_mb:.1f}MB → {tmp_path}", file=sys.stderr)
     return tmp_path, True
 
 

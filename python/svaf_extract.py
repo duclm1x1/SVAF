@@ -360,14 +360,13 @@ def parse_subtitle_text(text: str, *, source: str = "") -> list[dict]:
 
 def _dedupe_cues(cues: list[dict]) -> list[dict]:
     kept: list[dict] = []
+    by_text: dict[str, list[dict]] = {}
     for cue in sorted(cues, key=lambda c: (c["t_start_ms"], c["t_end_ms"])):
         norm = " ".join(cue["text"].casefold().split())
         if not norm:
             continue
         duplicate = False
-        for existing in kept:
-            if existing["_norm"] != norm:
-                continue
+        for existing in by_text.get(norm, []):
             overlap = min(cue["t_end_ms"], existing["t_end_ms"]) - max(
                 cue["t_start_ms"], existing["t_start_ms"]
             )
@@ -379,10 +378,8 @@ def _dedupe_cues(cues: list[dict]) -> list[dict]:
                 duplicate = True
                 break
         if not duplicate:
-            cue["_norm"] = norm
             kept.append(cue)
-    for cue in kept:
-        cue.pop("_norm", None)
+            by_text.setdefault(norm, []).append(cue)
     return kept
 
 
@@ -410,14 +407,19 @@ def _embedded_cues(path: str | Path, index: int) -> list[dict]:
     fd, tmp_name = tempfile.mkstemp(suffix=".srt")
     os.close(fd)
     try:
-        result = subprocess.run(
-            [
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
-                "-i", str(path), "-map", f"0:s:{index}", "-c:s", "srt",
-                "-f", "srt", tmp_name,
-            ],
-            capture_output=True, timeout=300,
-        )
+        try:
+            result = subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
+                    "-i", str(path), "-map", f"0:s:{index}", "-c:s", "srt",
+                    "-f", "srt", tmp_name,
+                ],
+                capture_output=True, timeout=300,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ExtractorUnavailable(
+                f"subtitle extraction failed: {exc}"
+            ) from exc
         if result.returncode != 0:
             raise ExtractorUnavailable(
                 f"subtitle stream {index} is not text-convertible"
@@ -449,13 +451,16 @@ def _sidecar_cues(path: str | Path) -> list[dict]:
         fd, tmp_name = tempfile.mkstemp(suffix=".srt")
         os.close(fd)
         try:
-            result = subprocess.run(
-                [
-                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                    "-nostdin", "-i", str(candidate), "-f", "srt", tmp_name,
-                ],
-                capture_output=True, timeout=120,
-            )
+            try:
+                result = subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                        "-nostdin", "-i", str(candidate), "-f", "srt", tmp_name,
+                    ],
+                    capture_output=True, timeout=120,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                continue
             if result.returncode == 0:
                 cues.extend(parse_subtitle_text(
                     Path(tmp_name).read_text(encoding="utf-8", errors="replace"),
@@ -534,10 +539,12 @@ def ocr_shot(
     width = max(1, shot.end_ms - shot.start_ms)
     timestamps = [shot.start_ms + round(width * (i + 1) / (frames + 1)) for i in range(frames)]
     observations = []
+    extracted = 0
     for t_ms in timestamps:
         frame_path = _extract_frame_file(str(path), t_ms, width=1280)
         if not frame_path:
             continue
+        extracted += 1
         try:
             for obs in _ocr_frame(frame_path, t_ms, engine, raise_on_error=True):
                 observations.append({
@@ -554,4 +561,6 @@ def ocr_shot(
                 os.unlink(frame_path)
             except OSError:
                 pass
+    if extracted == 0:
+        raise ExtractorUnavailable("could not extract an OCR frame")
     return observations

@@ -1,5 +1,6 @@
 import json
 import shutil
+import types
 
 import pytest
 
@@ -47,10 +48,13 @@ def _silence_events(*_a, **_k):
 def test_fast_ingest_writes_store_and_v1_projection(
     tmp_path, monkeypatch, sample_video
 ):
+    generate(tmp_path, duration_ms=9000)
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [_word()])
     monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
 
-    result = svaf_ingest.ingest_v2(str(sample_video), tmp_path, profile="fast")
+    result = svaf_ingest.ingest_v2(
+        str(tmp_path / "synthetic.mp4"), tmp_path, profile="fast"
+    )
 
     assert result["status"] == "success"
     assert result["words"] == 1
@@ -87,13 +91,17 @@ def test_no_audio_stream_is_skipped_not_fabricated(
 
 @needs_ffmpeg
 def test_asr_unavailable_marks_speech_skipped(tmp_path, monkeypatch, sample_video):
+    generate(tmp_path, duration_ms=9000)
+
     def unavailable(*_a, **_k):
         raise ExtractorUnavailable("asr unavailable")
 
     monkeypatch.setattr(svaf_ingest, "transcribe_words", unavailable)
     monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
 
-    result = svaf_ingest.ingest_v2(str(sample_video), tmp_path, profile="fast")
+    result = svaf_ingest.ingest_v2(
+        str(tmp_path / "synthetic.mp4"), tmp_path, profile="fast"
+    )
 
     assert result["coverage"]["speech"]["ratio"] is None
     assert result["coverage"]["speaker"]["ratio"] is None
@@ -192,6 +200,7 @@ def test_subtitles_take_priority_over_ocr(tmp_path, monkeypatch):
     )
 
     assert result["subtitles"] == 2
+    assert result["subtitle_observations"] == 4
     with SVAFStore.open(result["svaf_path"]) as store:
         text = store.observations(modality="text")
         assert {o["kind"] for o in text} == {"subtitle"}
@@ -224,9 +233,38 @@ def test_ocr_failure_keeps_earlier_shots_and_marks_the_rest(
 
     result = svaf_ingest.ingest_v2(str(sample_video), tmp_path, profile="fast")
 
-    assert result["coverage"]["text"]["skipped_ms"] > 0
+    text = result["coverage"]["text"]
+    assert text["error_ms"] > 0
+    assert text["partial_sampled_ms"] > 0
     with SVAFStore.open(result["svaf_path"]) as store:
         assert store.observations(modality="text")
+
+
+@needs_ffmpeg
+def test_ocr_failure_preserves_subtitle_cues(tmp_path, monkeypatch):
+    generate(tmp_path, duration_ms=9000)
+    (tmp_path / "synthetic.srt").write_text(
+        "1\n00:00:00,000 --> 00:00:01,500\nLời thoại một\n",
+        encoding="utf-8",
+    )
+
+    def crash(*_a, **_k):
+        raise ExtractorUnavailable("OCR engine crashed")
+
+    monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
+    monkeypatch.setattr(svaf_ingest, "ocr_shot", crash)
+
+    result = svaf_ingest.ingest_v2(
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="fast"
+    )
+
+    assert result["subtitles"] == 1
+    assert result["subtitle_observations"] == 1
+    with SVAFStore.open(result["svaf_path"]) as store:
+        text = store.observations(modality="text")
+        assert [o["kind"] for o in text] == ["subtitle"]
+        assert (text[0]["t_start_ms"], text[0]["t_end_ms"]) == (0, 1500)
+    assert result["coverage"]["text"]["error_ms"] > 0
 
 
 @needs_ffmpeg
@@ -243,6 +281,7 @@ def test_failure_removes_the_partial_index(tmp_path, monkeypatch, sample_video):
     assert list(tmp_path.glob("*.svaf")) == []
     assert list(tmp_path.glob("*.svaf.json")) == []
     assert list(tmp_path.glob("*.svaf-wal")) == []
+    assert list(tmp_path.glob("*.svaf-shm")) == []
 
 
 @needs_ffmpeg
@@ -264,3 +303,117 @@ def test_repeated_ingest_never_overwrites_or_stops(tmp_path, monkeypatch, sample
     for path in paths:
         with SVAFStore.open(path) as store:
             store.verify()
+
+
+def _vision_stub(descriptions=None, calls=None):
+    async def run(_path, timestamps, _key, _model):
+        if calls is not None:
+            calls.append(list(timestamps))
+        return [
+            types.SimpleNamespace(
+                t_ms=t,
+                description=(
+                    descriptions[i] if descriptions is not None else "a frame"
+                ),
+                tags=[], motion_intensity=0.0, onscreen_text=None,
+            )
+            for i, t in enumerate(timestamps)
+        ]
+
+    return run
+
+
+@needs_ffmpeg
+def test_vision_requires_explicit_opt_in(tmp_path, monkeypatch, sample_video):
+    import svaf_pipeline
+
+    async def must_not_run(*_a, **_k):
+        raise AssertionError("vision must stay off without --vision")
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "present-but-unused")
+    monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
+    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_pipeline, "run_vision_layer", must_not_run)
+
+    result = svaf_ingest.ingest_v2(str(sample_video), tmp_path, profile="balanced")
+
+    assert result["coverage"]["visual"]["ratio"] is None
+
+
+@needs_ffmpeg
+def test_vision_fast_profile_never_calls(tmp_path, monkeypatch, sample_video):
+    import svaf_pipeline
+
+    async def must_not_run(*_a, **_k):
+        raise AssertionError("fast profile has no vision layer")
+
+    monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
+    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_pipeline, "run_vision_layer", must_not_run)
+
+    result = svaf_ingest.ingest_v2(
+        str(sample_video), tmp_path, profile="fast", vision=True
+    )
+
+    assert result["coverage"]["visual"]["ratio"] is None
+
+
+@needs_ffmpeg
+def test_vision_cap_marks_unlooked_shots_missing(tmp_path, monkeypatch):
+    import svaf_pipeline
+
+    generate(tmp_path, duration_ms=9000)
+    monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
+    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_pipeline, "run_vision_layer", _vision_stub())
+
+    result = svaf_ingest.ingest_v2(
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out",
+        profile="balanced", vision=True, vision_max_frames=1,
+        vision_api_key="test-key",
+    )
+
+    visual = result["coverage"]["visual"]
+    assert visual["missing_ms"] == 6000
+    assert 0 < visual["partial_credit_ms"] < 100
+    with SVAFStore.open(result["svaf_path"]) as store:
+        assert len(store.observations(modality="visual")) == 1
+
+
+@needs_ffmpeg
+def test_vision_provider_failure_is_error_not_empty(tmp_path, monkeypatch):
+    import svaf_pipeline
+
+    generate(tmp_path, duration_ms=9000)
+    monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
+    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(
+        svaf_pipeline, "run_vision_layer",
+        _vision_stub(descriptions=["", "", ""]),
+    )
+
+    result = svaf_ingest.ingest_v2(
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out",
+        profile="balanced", vision=True, vision_api_key="test-key",
+    )
+
+    assert result["coverage"]["visual"]["error_ms"] == 9000
+    assert any("no descriptions" in w for w in result["warnings"])
+    with SVAFStore.open(result["svaf_path"]) as store:
+        assert store.observations(modality="visual") == []
+
+
+@needs_ffmpeg
+def test_ocr_sampling_that_finds_nothing_is_partial(tmp_path, monkeypatch):
+    generate(tmp_path, duration_ms=9000)
+    monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
+    monkeypatch.setattr(svaf_ingest, "ocr_shot", lambda *_a, **_k: [])
+
+    result = svaf_ingest.ingest_v2(
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="fast"
+    )
+
+    text = result["coverage"]["text"]
+    assert text["empty_ms"] == 0
+    assert text["partial_sampled_ms"] > 0
+    assert 0 < text["ratio"] < 1

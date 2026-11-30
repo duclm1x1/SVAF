@@ -27,6 +27,20 @@
   collision-safe and never overwrite an existing `.svaf`/`.svaf.json`.
 - Shot intervals export as v1 `type: "scene"`, so `ingest-v2` projections are
   readable by every v1 consumer.
+- Review fix pass 2: OCR failure preserves already-extracted subtitle cues and
+  splits coverage into `partial` (subtitle spans) + `error` (unread spans);
+  OCR sampling that finds nothing is `partial` with `sampled_ms` (never
+  `empty`); vision is `partial` for a one-frame sample and `missing` beyond
+  the frame cap, so `coverage_summary()` cannot claim 100% for unsampled time.
+- No-audio files short-circuit ASR/diarization (no model load) and record the
+  reason; invalid `SVAF_ASR_CHUNK_MS` falls back with a warning.
+- Subtitle extractor timeouts and frame-extraction failures raise
+  `ExtractorUnavailable` instead of crashing or reporting empty success;
+  `--vision` failures, caps, and OCR crashes now appear in coverage gaps.
+- Social download logs go to stderr, so `ingest-v2` stdout stays one JSON
+  document for URL inputs too.
+- The v1 projection is written atomically (temp + `os.replace`); the result
+  reports `"projection": "ok"|"failed"` and `subtitle_observations`.
 - Verified real v2 ingest on a 9 s speech clip: 10 shots, 28 words,
   speech coverage 1.0, text `partial` (sampled OCR), 95 observations.
   A 3-chunk ASR probe returned 31 monotonic words with correct offsets.

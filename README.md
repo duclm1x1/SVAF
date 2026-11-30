@@ -178,13 +178,15 @@ Profiles: `fast` = shots + word ASR + 1 OCR frame/shot; `balanced` adds
 ffmpeg audio events and 2 OCR frames/shot; `max` adds optional pyannote
 diarization (requires `HF_TOKEN`) and 3 OCR frames/shot. Embedded and sidecar
 subtitles (`.srt`, `.vtt`, `.ass`) take priority over OCR; OCR runs only on
-shots not covered by subtitles and is recorded as sampled `partial` coverage.
-Vision is opt-in (`--vision`, capped by `--vision-max-frames`, default 20) and
-requires a provider key. ASR decodes audio in 10-minute chunks with offset
-reassembly (`SVAF_ASR_CHUNK_MS` overrides the chunk size). Missing optional
-extractors are recorded as `skipped` coverage with a reason, never fatal. The
-first faster-whisper run downloads the selected model. Ingest never overwrites
-an existing `.svaf`/`.svaf.json` (numeric suffix on collision) and removes its
+shots not covered by subtitles and is recorded as sampled `partial` coverage,
+including when a sample finds no text. Vision is opt-in (`--vision`, capped by
+`--vision-max-frames`, default 20) and requires a provider key; each frame is
+`partial`, shots beyond the cap are `missing`, and provider failures are
+`error`. ASR decodes audio in 10-minute chunks with offset reassembly
+(`SVAF_ASR_CHUNK_MS` overrides the chunk size). Missing optional extractors
+are recorded as `skipped` coverage with a reason, never fatal. The first
+faster-whisper run downloads the selected model. Ingest never overwrites an
+existing `.svaf`/`.svaf.json` (numeric suffix on collision) and removes its
 partial index if extraction crashes.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):

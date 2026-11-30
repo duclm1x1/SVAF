@@ -271,13 +271,25 @@ def _import_into(doc: dict, json_path: Path, db_path: Path) -> SVAFStore:
     return store
 
 
+def _write_atomic(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
 def export_v1_json(store: SVAFStore, path: Path) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = store.meta.get("v1_document_json")
     if raw:
         doc = json.loads(raw)
-        path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        _write_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2))
         return path
 
     media = store.media
@@ -371,5 +383,5 @@ def export_v1_json(store: SVAFStore, path: Path) -> Path:
             "note": "v2 stores tracks/words not representable in v1",
         },
     }
-    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2))
     return path
