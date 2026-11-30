@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — v2 storage foundation
+
+- Added `python/svaf_store.py`: SQLite `.svaf` schema with `runs`, intervals,
+  observations, evidence, tracks, events and segment-based coverage.
+- Added `python/svaf_v1_compat.py`: v1 `.svaf.json` import/export bridge.
+- Added CLI `store-info`, `store-coverage`, `store-export`, `store-import`.
+- Added MCP resources `svaf://{index_id}/manifest`, `/coverage`, and
+  `/timeline/{from_ms}-{to_ms}` with `index_id` allowlist checks.
+- Added a synthetic Vietnamese truth harness (cuts, `đ`, tone pairs, price)
+  and tests for coverage partition math, provenance, v1 edge cases and MCP
+  resource safety.
+- No v2 extractors/query planner yet; Wave 1 is storage only.
+
 ## 1.0.1 — 2026-11-30
 
 ### Fixed

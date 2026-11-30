@@ -149,6 +149,36 @@ Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
 Seven tools are exposed with flat arguments — see [docs/MCP.md](docs/MCP.md).
 
+### v2 full-context index (preview)
+
+The v2 storage foundation is available alongside v1. It stores a video as a
+SQLite `.svaf` index with intervals, observations, evidence, runs and a
+segment-based coverage ledger. The v1 `.svaf.json` remains the compact
+projection.
+
+```bash
+# Import an existing v1 document into a v2 index
+python python/svaf_cli.py store-import output/episode.svaf.json output/episode.svaf
+
+# Inspect metadata and coverage
+python python/svaf_cli.py store-info output/episode.svaf
+python python/svaf_cli.py store-coverage output/episode.svaf --layer text
+
+# Export a v1-compatible projection
+python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.json
+```
+
+MCP resources (read-only, paginated):
+
+- `svaf://{index_id}/manifest`
+- `svaf://{index_id}/coverage`
+- `svaf://{index_id}/timeline/{from_ms}-{to_ms}`
+
+Wave 1 is storage + v1 bridge only: no v2 extractors or query planner yet.
+`.svaf` uses WAL; copy it with `SVAFStore.pack()` / checkpoint, not by copying
+the main file while it is open. See `docs/ARCHITECTURE.md` and
+`docs/BLUEPRINT-SVAF-v2.md` for the full design.
+
 ### Dive-Agent plugin
 
 This repo is also a native Dive-Agent plugin (**T4 tools + T1 skill**): eight

@@ -76,6 +76,28 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
 | `python/svaf_mcp_server.py` | MCP server exposing 7 tools (MCP SDK 2.x) |
+| `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
+| `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
+
+## v2 full-context storage (Wave 1)
+
+The v2 index is a SQLite `.svaf` database:
+
+- `runs` — one ingest attempt, status/config/model versions;
+- `intervals` — shots/scenes/point ranges;
+- `observations` + `evidence` — facts with provenance (source hash, extractor,
+  model/prompt hash, frame hash, bbox coordinate space, confidence kind);
+- `coverage_segments` — time-segment coverage per layer (`complete`, `empty`,
+  `partial`, `skipped`, `missing`, `error`);
+- `tracks`/`track_points` — object/face tracks without per-frame rows;
+- `events`, `entities`, `relations`, `claims` — graph layer reserved for later
+  waves.
+
+The v1 `.svaf.json` remains the compact, human-readable projection. `store-*`
+CLI commands import/export it; MCP exposes `svaf://{index_id}/manifest`,
+`/coverage` and `/timeline/{from}-{to}` resources. WAL sidecars (`-wal`,
+`-shm`) are expected; use `SVAFStore.pack()` or checkpoint before copying the
+main file. The full design is in `docs/BLUEPRINT-SVAF-v2.md`.
 
 ## Token economics
 
