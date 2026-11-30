@@ -16,3 +16,4 @@ still useful as a contract test.
 
 Wave 1 tasks 0–7 are defined in the blueprint; no task has been executed.
 Task 0 — 3131cfd | synthetic truth harness | `pytest -q test/test_synthetic_truth.py` → 2 passed
+Task 1 — 0ba530a | v2 schema + lifecycle + runs table | `pytest -q` → 46 passed; full suite green
