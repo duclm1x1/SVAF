@@ -460,6 +460,7 @@ class SVAFStore:
         parent_id: int | None = None,
         kind: str = "shot",
         level: int = 0,
+        allow_overlap: bool = False,
     ) -> int:
         if start_ms < 0 or end_ms <= start_ms:
             raise StoreError(f"invalid interval: [{start_ms}, {end_ms})")
@@ -471,19 +472,20 @@ class SVAFStore:
                 ).fetchone()
                 if parent is None or parent["media_id"] != media_id:
                     raise StoreError(f"unknown parent interval: {parent_id}")
-            overlap = self._conn.execute(
-                """
-                SELECT 1 FROM intervals
-                WHERE media_id = ? AND level = ?
-                  AND start_ms < ? AND end_ms > ?
-                LIMIT 1
-                """,
-                (media_id, level, end_ms, start_ms),
-            ).fetchone()
-            if overlap:
-                raise StoreError(
-                    f"interval overlaps an existing level-{level} interval"
-                )
+            if not allow_overlap:
+                overlap = self._conn.execute(
+                    """
+                    SELECT 1 FROM intervals
+                    WHERE media_id = ? AND level = ?
+                      AND start_ms < ? AND end_ms > ?
+                    LIMIT 1
+                    """,
+                    (media_id, level, end_ms, start_ms),
+                ).fetchone()
+                if overlap:
+                    raise StoreError(
+                        f"interval overlaps an existing level-{level} interval"
+                    )
             cur = self._conn.execute(
                 """
                 INSERT INTO intervals
@@ -493,6 +495,14 @@ class SVAFStore:
                 (media_id, run_id, parent_id, start_ms, end_ms, kind, level),
             )
             return int(cur.lastrowid)
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO meta(key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, str(value)),
+            )
 
     # ── Observations and evidence ───────────────────────────────────────────
 
@@ -948,6 +958,11 @@ class SVAFStore:
                 "relations": count("relations"),
                 "runs": count("runs"),
             }
+
+    def export_v1_json(self, path: Path) -> Path:
+        from svaf_v1_compat import export_v1_json
+
+        return export_v1_json(self, Path(path))
 
     def close(self) -> None:
         with self._lock:
