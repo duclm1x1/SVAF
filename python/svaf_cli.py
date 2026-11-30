@@ -347,6 +347,8 @@ def cmd_ingest_v2(args) -> int:
         args.output_dir,
         profile=args.profile,
         skip_vision=args.skip_vision,
+        vision=args.vision,
+        vision_max_frames=args.vision_max_frames,
         asr_model=args.asr_model,
     )
     _emit(result, args.pretty)
@@ -423,6 +425,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--output-dir", default=None)
     sp.add_argument("--profile", choices=["fast", "balanced", "max"], default="fast")
     sp.add_argument("--skip-vision", action="store_true")
+    sp.add_argument("--vision", action="store_true",
+                    help="enable paid vision calls (balanced/max); off by default")
+    sp.add_argument("--vision-max-frames", type=int, default=20)
     sp.add_argument("--asr-model", default=None)
     sp.set_defaults(func=cmd_ingest_v2)
 

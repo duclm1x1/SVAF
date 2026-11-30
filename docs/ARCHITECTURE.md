@@ -78,7 +78,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_mcp_server.py` | MCP server exposing 7 tools (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
-| `python/svaf_extract.py` | Phase 2 extractors: shots, word ASR, OCR, audio events, diarization |
+| `python/svaf_extract.py` | Phase 2 extractors: shots, chunked word ASR, subtitles, OCR, audio events, diarization |
 | `python/svaf_ingest.py` | v2 ingest profiles (`fast`/`balanced`/`max`) writing a `.svaf` index |
 
 ## v2 full-context storage (Wave 1)
@@ -89,8 +89,9 @@ The v2 index is a SQLite `.svaf` database:
 - `intervals` — shots/scenes/point ranges;
 - `observations` + `evidence` — facts with provenance (source hash, extractor,
   model/prompt hash, frame hash, bbox coordinate space, confidence kind);
-- `coverage_segments` — time-segment coverage per layer (`complete`, `empty`,
-  `partial`, `skipped`, `missing`, `error`);
+- `coverage_segments` — time-segment coverage per layer (`speech`, `speaker`,
+  `text`, `visual`, `objects`, `audio`, `metadata`, `graph`), with status
+  `complete`, `empty`, `partial`, `skipped`, `missing`, `error`;
 - `tracks`/`track_points` — object/face tracks without per-frame rows;
 - `events`, `entities`, `relations`, `claims` — graph layer reserved for later
   waves.
@@ -107,14 +108,24 @@ main file. The full design is in `docs/BLUEPRINT-SVAF-v2.md`.
 `.svaf` index and a `.svaf.json` projection:
 
 - real shot detection via PySceneDetect (ffmpeg keyframe fallback);
-- word-level ASR via faster-whisper (`word_timestamps=True`);
-- OCR text tracks per shot (1/2/3 frames per profile);
-- ffmpeg silence/activity audio events in `balanced`/`max`;
-- optional pyannote diarization in `max` (`HF_TOKEN` required);
-- optional vision when a key is present.
+- word-level ASR via faster-whisper (`word_timestamps=True`), decoded through
+  ffmpeg in 10-minute WAV chunks with offset reassembly (`SVAF_ASR_CHUNK_MS`);
+- embedded text subtitle streams plus `.srt`/`.vtt`/`.ass` sidecars, with
+  priority over OCR and text/time dedupe;
+- OCR text tracks for shots not covered by subtitles (1/2/3 frames per
+  profile), recorded as `partial` with the sampled milliseconds;
+- ffmpeg silence/activity audio events in `balanced`/`max`, stored run-scoped
+  (not clipped to shot boundaries); a missing audio stream is `skipped`;
+- optional pyannote diarization in `max` (`HF_TOKEN` required), as its own
+  `speaker` coverage layer;
+- opt-in vision (`--vision`, capped by `--vision-max-frames`), with provider
+  failure recorded as `error`, never `empty`.
 
-Missing optional extractors are recorded as `skipped` coverage with a reason.
-The store remains run-scoped; the latest `ready` run is the default view.
+Each layer writes observations + evidence + segment coverage. Missing
+optional extractors are recorded as `skipped` coverage with a reason. A crash
+marks the run `failed` and removes the partial index; output paths are
+collision-safe and never overwrite an existing `.svaf`/`.svaf.json`. The store
+remains run-scoped; the latest `ready` run is the default view.
 
 ## Token economics
 

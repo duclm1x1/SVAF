@@ -21,10 +21,15 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from typing import Optional
 from pathlib import Path
+
+
+def _log(message: str) -> None:
+    print(message, file=sys.stderr)
 
 
 @dataclass
@@ -84,11 +89,11 @@ def _transcribe_sync(ffmpeg_input: str) -> list[TranscriptChunk]:
         ]
         result = subprocess.run(cmd, capture_output=True, timeout=300)
         if result.returncode != 0:
-            print(f"[SVAF][audio] FFmpeg extract failed: {result.stderr[-300:].decode(errors='replace')}")
+            _log(f"[SVAF][audio] FFmpeg extract failed: {result.stderr[-300:].decode(errors='replace')}")
             return []
 
         wav_size = os.path.getsize(tmp_path) if os.path.exists(tmp_path) else 0
-        print(f"[SVAF][audio] WAV extracted: {wav_size // 1024}KB")
+        _log(f"[SVAF][audio] WAV extracted: {wav_size // 1024}KB")
 
         # API path — uses SVAF_VISION_BASE_URL + SVAF_VISION_API_KEY
         api_chunks = _transcribe_via_api(tmp_path)
@@ -108,7 +113,7 @@ def _transcribe_sync(ffmpeg_input: str) -> list[TranscriptChunk]:
                     text=seg.text.strip(),
                     language=info.language,
                 ))
-            print(f"[SVAF][audio] faster-whisper: {len(chunks)} segments, lang={info.language}")
+            _log(f"[SVAF][audio] faster-whisper: {len(chunks)} segments, lang={info.language}")
             return chunks
         except ImportError:
             pass
@@ -138,7 +143,7 @@ def _transcribe_via_api(wav_path: str) -> Optional[list[TranscriptChunk]]:
     wav_data = Path(wav_path).read_bytes()
     wav_size_mb = len(wav_data) / 1_048_576
 
-    print(f"[SVAF][audio] Transcribing via API: {model} ({wav_size_mb:.1f}MB)")
+    _log(f"[SVAF][audio] Transcribing via API: {model} ({wav_size_mb:.1f}MB)")
 
     transport = httpx.HTTPTransport(local_address="0.0.0.0")
     try:
@@ -154,17 +159,17 @@ def _transcribe_via_api(wav_path: str) -> Optional[list[TranscriptChunk]]:
                 },
             )
     except Exception as e:
-        print(f"[SVAF][audio] API request failed: {e}")
+        _log(f"[SVAF][audio] API request failed: {e}")
         return None
 
     if r.status_code != 200:
-        print(f"[SVAF][audio] API error {r.status_code}: {r.text[:200]}")
+        _log(f"[SVAF][audio] API error {r.status_code}: {r.text[:200]}")
         return None
 
     try:
         data = r.json()
     except Exception:
-        print(f"[SVAF][audio] API returned non-JSON: {r.text[:200]}")
+        _log(f"[SVAF][audio] API returned non-JSON: {r.text[:200]}")
         return None
 
     language = data.get("language", "unknown")
@@ -188,13 +193,13 @@ def _transcribe_via_api(wav_path: str) -> Optional[list[TranscriptChunk]]:
             language=language,
         ))
 
-    print(f"[SVAF][audio] API transcription: {len(chunks)} segments, lang={language}")
+    _log(f"[SVAF][audio] API transcription: {len(chunks)} segments, lang={language}")
     return chunks
 
 
 def _transcribe_cli_fallback(wav_path: str) -> list[TranscriptChunk]:
     if not shutil.which("whisper"):
-        print("[SVAF][audio] No transcription available (no faster-whisper, no whisper CLI, no API)")
+        _log("[SVAF][audio] No transcription available (no faster-whisper, no whisper CLI, no API)")
         return []
     with tempfile.TemporaryDirectory() as tmpdir:
         cmd = ["whisper", wav_path, "--output_format", "json", "--output_dir", tmpdir, "--model", "tiny"]
@@ -225,7 +230,7 @@ def _detect_scenes_sync(ffmpeg_input: str, duration_ms: int) -> list[int]:
     if not timestamps:
         interval_ms = max(30_000, duration_ms // 20)
         timestamps = list(range(0, duration_ms, interval_ms))
-        print(f"[SVAF][scene] Keyframe scan empty — sampling every {interval_ms // 1000}s")
+        _log(f"[SVAF][scene] Keyframe scan empty — sampling every {interval_ms // 1000}s")
     if not timestamps or timestamps[0] != 0:
         timestamps.insert(0, 0)
     return sorted(set(timestamps))
@@ -244,7 +249,7 @@ def _scan_keyframes(ffmpeg_input: str, duration_ms: int) -> list[int]:
     try:
         result = subprocess.run(cmd, capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
-        print("[SVAF][scene] ffprobe keyframe scan timed out — falling back to scene filter")
+        _log("[SVAF][scene] ffprobe keyframe scan timed out — falling back to scene filter")
         return _detect_via_scene_filter(ffmpeg_input, 0.35, duration_ms)
 
     timestamps = []
@@ -262,7 +267,7 @@ def _scan_keyframes(ffmpeg_input: str, duration_ms: int) -> list[int]:
         except ValueError:
             pass
 
-    print(f"[SVAF][scene] I-frame scan: {len(timestamps)} keyframes")
+    _log(f"[SVAF][scene] I-frame scan: {len(timestamps)} keyframes")
 
     if not timestamps:
         return _detect_via_scene_filter(ffmpeg_input, 0.35, duration_ms)
@@ -271,7 +276,7 @@ def _scan_keyframes(ffmpeg_input: str, duration_ms: int) -> list[int]:
     if len(timestamps) > 150:
         step = len(timestamps) // 150
         timestamps = timestamps[::step]
-        print(f"[SVAF][scene] Subsampled to {len(timestamps)} keyframes")
+        _log(f"[SVAF][scene] Subsampled to {len(timestamps)} keyframes")
 
     return timestamps
 
@@ -292,7 +297,7 @@ def _detect_via_scene_filter(ffmpeg_input: str, threshold: float, duration_ms: i
             timestamps.append(int(float(m.group(1)) * 1000))
         except ValueError:
             pass
-    print(f"[SVAF][scene] Scene filter fallback: {len(timestamps)} changes")
+    _log(f"[SVAF][scene] Scene filter fallback: {len(timestamps)} changes")
     if not timestamps and duration_ms > 0:
         interval_ms = max(30_000, duration_ms // 20)
         timestamps = list(range(0, duration_ms, interval_ms))
@@ -321,11 +326,11 @@ def _read_text_sync(ffmpeg_input: str, scene_timestamps: list[int]) -> list[Text
     if len(timestamps) > max_frames:
         step = max(1, len(timestamps) // max_frames)
         timestamps = timestamps[::step]
-        print(f"[SVAF][text] Subsampled OCR frames to {len(timestamps)}")
+        _log(f"[SVAF][text] Subsampled OCR frames to {len(timestamps)}")
 
     engine = _get_ocr_engine()
     if engine is None:
-        print("[SVAF][text] No local OCR engine found. Install rapidocr (requirements.txt) or pytesseract+tesseract.")
+        _log("[SVAF][text] No local OCR engine found. Install rapidocr (requirements.txt) or pytesseract+tesseract.")
         return []
 
     observations: list[TextObservation] = []
@@ -352,7 +357,7 @@ def _read_text_sync(ffmpeg_input: str, scene_timestamps: list[int]) -> list[Text
         deduped.append(obs)
         last_key = (key_text, obs.t_ms)
 
-    print(f"[SVAF][text] OCR observations: {len(deduped)}")
+    _log(f"[SVAF][text] OCR observations: {len(deduped)}")
     return deduped
 
 
@@ -379,7 +384,7 @@ def _get_ocr_engine():
         return None
 
 
-def _ocr_frame(frame_path: str, t_ms: int, engine) -> list[TextObservation]:
+def _ocr_frame(frame_path: str, t_ms: int, engine, *, raise_on_error: bool = False) -> list[TextObservation]:
     engine_name, engine_obj = engine
     observations: list[TextObservation] = []
 
@@ -387,7 +392,9 @@ def _ocr_frame(frame_path: str, t_ms: int, engine) -> list[TextObservation]:
         try:
             result = engine_obj(frame_path)
         except Exception as e:
-            print(f"[SVAF][text] RapidOCR failed at {t_ms}ms: {e}")
+            if raise_on_error:
+                raise
+            _log(f"[SVAF][text] RapidOCR failed at {t_ms}ms: {e}")
             return []
         if result is None:
             return []
@@ -423,7 +430,7 @@ def _ocr_frame(frame_path: str, t_ms: int, engine) -> list[TextObservation]:
                 ))
             return observations
         except Exception as e:
-            print(f"[SVAF][text] Malformed RapidOCR output at {t_ms}ms: {e}")
+            _log(f"[SVAF][text] Malformed RapidOCR output at {t_ms}ms: {e}")
             return []
 
     if engine_name == "pytesseract":
@@ -435,7 +442,7 @@ def _ocr_frame(frame_path: str, t_ms: int, engine) -> list[TextObservation]:
                 output_type=engine_obj.Output.DICT,
             )
         except Exception as e:
-            print(f"[SVAF][text] pytesseract failed at {t_ms}ms: {e}")
+            _log(f"[SVAF][text] pytesseract failed at {t_ms}ms: {e}")
             return []
         for i, text in enumerate(data.get("text", [])):
             text = str(text).strip()
@@ -487,7 +494,7 @@ async def run_vision_layer(
 
     probe = await _analyze_frame(ffmpeg_input, scene_timestamps[0], api_key, vision_model)
     if not probe.description and len(scene_timestamps) > 1:
-        print("[SVAF][vision] First frame empty — skipping remaining vision calls.")
+        _log("[SVAF][vision] First frame empty — skipping remaining vision calls.")
         return [_dummy_frame(t) for t in scene_timestamps]
 
     tasks = [
@@ -584,7 +591,7 @@ def _call_vision_api(api_key: str, model: str, jpeg_b64: str) -> Optional[str]:
         r = client.post(endpoint, headers=headers, content=json.dumps(payload))
 
     if r.status_code != 200:
-        print(f"[SVAF][vision] API error {r.status_code}: {r.text[:150]}")
+        _log(f"[SVAF][vision] API error {r.status_code}: {r.text[:150]}")
         return None
 
     text = r.text
@@ -595,7 +602,7 @@ def _call_vision_api(api_key: str, model: str, jpeg_b64: str) -> Optional[str]:
         if "choices" in obj:
             content = obj["choices"][0]["message"]["content"]
             if "image attachments are unavailable" in content or "openvision" in content:
-                print("[SVAF][vision] Gateway blocks image input — vision layer disabled.")
+                _log("[SVAF][vision] Gateway blocks image input — vision layer disabled.")
                 return None
             return content.strip()
     except (json.JSONDecodeError, KeyError, IndexError):
@@ -618,7 +625,7 @@ def _call_vision_api(api_key: str, model: str, jpeg_b64: str) -> Optional[str]:
                 pass
         result = "".join(parts).strip()
         if "image attachments are unavailable" in result or "openvision" in result:
-            print("[SVAF][vision] Gateway blocks image input — vision layer disabled.")
+            _log("[SVAF][vision] Gateway blocks image input — vision layer disabled.")
             return None
         return result
 

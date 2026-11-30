@@ -21,7 +21,10 @@ SCHEMA_VERSION = 2
 CONFIDENCE_KINDS = {"model_score", "calibrated", "heuristic"}
 TIME_PRECISIONS = {"point", "range"}
 RUN_STATUSES = {"building", "ready", "failed", "cancelled"}
-LAYERS = ("speech", "text", "visual", "audio", "metadata", "graph")
+LAYERS = (
+    "speech", "speaker", "text", "visual", "objects", "audio",
+    "metadata", "graph",
+)
 STATUSES = ("missing", "partial", "complete", "empty", "skipped", "error")
 REQUIRED_TABLES = (
     "meta", "media", "runs", "intervals", "observations", "evidence",

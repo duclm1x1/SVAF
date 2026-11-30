@@ -321,7 +321,7 @@ def export_v1_json(store: SVAFStore, path: Path) -> Path:
         event = {
             "t_start": row["start_ms"],
             "t_end": row["end_ms"],
-            "type": row["kind"],
+            "type": "scene" if row["kind"] == "shot" else row["kind"],
         }
         if audio:
             event["audio"] = {"transcript": audio}

@@ -13,7 +13,9 @@ needs_ffmpeg = pytest.mark.skipif(
 
 
 @needs_ffmpeg
-def test_cli_ingest_v2(tmp_path, monkeypatch, capsys, sample_video):
+def test_cli_ingest_v2_stdout_is_one_json_document(
+    tmp_path, monkeypatch, capsys, sample_video
+):
     monkeypatch.setattr(
         svaf_ingest, "transcribe_words",
         lambda *_a, **_k: [{
@@ -33,9 +35,12 @@ def test_cli_ingest_v2(tmp_path, monkeypatch, capsys, sample_video):
         "ingest-v2", str(sample_video), "--output-dir", str(tmp_path),
         "--profile", "fast", "--skip-vision",
     ])
-    result = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    captured = capsys.readouterr()
 
     assert code == 0
+    result = json.loads(captured.out)  # whole stdout, not the last line
     assert result["status"] == "success"
     assert result["profile"] == "fast"
+    assert result["json_path"]
+    assert captured.err == ""
     assert (tmp_path / "svaf_test.svaf").exists()

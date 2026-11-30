@@ -160,10 +160,11 @@ projection.
 # Import an existing v1 document into a v2 index
 python python/svaf_cli.py store-import output/episode.svaf.json output/episode.svaf
 
-# Ingest directly into a v2 index (shots + word ASR + OCR tracks)
+# Ingest directly into a v2 index (shots + word ASR + subtitle/OCR text)
 python python/svaf_cli.py ingest-v2 "https://www.youtube.com/watch?v=..." --profile fast
-python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced --skip-vision
+python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile max
+python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced --vision
 
 # Inspect metadata and coverage
 python python/svaf_cli.py store-info output/episode.svaf
@@ -174,10 +175,17 @@ python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.jso
 ```
 
 Profiles: `fast` = shots + word ASR + 1 OCR frame/shot; `balanced` adds
-audio events, 2 OCR frames/shot and vision when a key exists; `max` adds
-diarization (requires `HF_TOKEN` + pyannote) and 3 OCR frames/shot. Optional
-extractors are skipped with a coverage reason, never fatal. The first
-faster-whisper run downloads the selected model.
+ffmpeg audio events and 2 OCR frames/shot; `max` adds optional pyannote
+diarization (requires `HF_TOKEN`) and 3 OCR frames/shot. Embedded and sidecar
+subtitles (`.srt`, `.vtt`, `.ass`) take priority over OCR; OCR runs only on
+shots not covered by subtitles and is recorded as sampled `partial` coverage.
+Vision is opt-in (`--vision`, capped by `--vision-max-frames`, default 20) and
+requires a provider key. ASR decodes audio in 10-minute chunks with offset
+reassembly (`SVAF_ASR_CHUNK_MS` overrides the chunk size). Missing optional
+extractors are recorded as `skipped` coverage with a reason, never fatal. The
+first faster-whisper run downloads the selected model. Ingest never overwrites
+an existing `.svaf`/`.svaf.json` (numeric suffix on collision) and removes its
+partial index if extraction crashes.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 

@@ -39,3 +39,20 @@ Phase 2 — 52c9207 | real shot detection, word ASR, OCR tracks, audio events, v
 Real probe: 9 s speech clip → 10 shots, 28 words, 95 observations, speech/text coverage 1.0.
 Ruling: faster-whisper 1.2.1 + av 19 fails on PyAV `metadata_errors`; ASR now decodes through ffmpeg to 16 kHz WAV → numpy, avoiding the PyAV API drift. Cost if wrong: one temp WAV per ASR run.
 Ruling: diarization (pyannote) and audio events are optional; missing diarization/pyannote records skipped coverage, audio events use ffmpeg silence/activity. Cost if wrong: max profile lacks speakers on installs without pyannote.
+
+Phase 2 review fix pass (HEAD after 810bc09)
+C1 fixed: detect_audio_events checks ffmpeg returncode, maps 0:a only, and refuses when has_audio is false. No-audio video -> skipped audio coverage, zero observations. Test: test_no_audio_stream_is_skipped_not_fabricated, test_audio_events_reject_missing_audio_stream.
+C2 fixed: shot intervals export as v1 type "scene". Test: test_fast_ingest_writes_store_and_v1_projection asserts SVAFReader.scenes() == shots.
+C3 fixed: vision counts successes and marks error when every call has no description; OCR raises on engine errors instead of returning []; provider failure is never empty. Tests: test_failure_removes_the_partial_index, test_ocr_failure_keeps_earlier_shots_and_marks_the_rest.
+C4 fixed: output names loop until both .svaf and .svaf.json are free; projections are never overwritten. Test: test_repeated_ingest_never_overwrites_or_stops (third ingest + pre-existing v1 projection).
+I1 fixed: audio events are interval_id=None (run-scoped), spans match payload. Test: test_audio_event_crossing_a_cut_is_not_truncated.
+I2 fixed: BaseException -> finish_run(failed) + unlink partial db/WAL/projection; success export happens only after ready. Test: test_failure_removes_the_partial_index.
+I3 fixed: OCR coverage is partial with sampled_ms; text observations use sampled times.
+I4/I5 fixed: ASR decodes 10-minute ffmpeg slices with offset reassembly (SVAF_ASR_CHUNK_MS); audio decode has -vn/-map 0:a and a duration-proportional timeout. Test: test_chunked_asr_offsets_words_into_source_time. Real 3-chunk probe: 31 monotonic words, offsets 0..8980 on a 9 s clip.
+I6 fixed: svaf_pipeline logs to stderr; shot fallback records a warning; CLI test parses the whole stdout as one JSON document.
+I7 fixed: vision is opt-in (--vision) with --vision-max-frames cap; env keys alone do not spend money.
+I8 fixed: embedded/sidecar subtitles (.srt/.vtt/.ass) take priority over OCR and dedupe by normalized text + time overlap; speaker and objects got their own coverage layers.
+Ruling: subtitle cues spanning cuts are split at shot boundaries (payload keeps cue_t_start/end_ms), so v1 scenes keep their text and no span is lost. Cost if wrong: repeated text on adjacent scenes.
+Ruling: text coverage is partial even when subtitles cover a shot, because OCR was not run; partial credit uses sampled_ms. Cost if wrong: subtitle-only text caps at 0.9 ratio.
+Layers extended: speech, speaker, text, visual, objects, audio, metadata, graph.
+Final: pytest -q -> 107 passed; compileall exit 0. Real probe: 10 shots, 28 words, speech 1.0, text partial sampled, audio/speaker/visual/objects skipped with reasons; v1 projection reads back 10 scenes.

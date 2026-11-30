@@ -7,20 +7,34 @@
 - Added `python/svaf_v1_compat.py`: v1 `.svaf.json` import/export bridge.
 - Added CLI `store-info`, `store-coverage`, `store-export`, `store-import`.
 - Added v2 ingest (`ingest-v2`) with profiles:
-  - `fast`: real shot detection + word-level ASR + OCR tracks;
-  - `balanced`: adds ffmpeg audio events + denser OCR + optional vision;
-  - `max`: adds optional pyannote diarization + denser OCR + optional vision.
-  Optional extractors record `skipped` coverage instead of failing.
-- ASR decodes audio through ffmpeg into a WAV/numpy array, avoiding PyAV API
-  drift between `faster-whisper` and new `av` releases.
+  - `fast`: real shot detection + word-level ASR + subtitle/OCR text;
+  - `balanced`: adds ffmpeg audio events + denser OCR;
+  - `max`: adds optional pyannote diarization + denser OCR.
+  Vision is opt-in (`--vision`, capped) rather than key-triggered.
+- Text ingestion reads embedded/sidecar subtitles first (`.srt`, `.vtt`,
+  `.ass`, text streams) and runs OCR only on shots subtitles do not cover;
+  both are recorded as sampled `partial` coverage.
+- ASR decodes audio through ffmpeg in 10-minute WAV chunks with offset
+  reassembly (`SVAF_ASR_CHUNK_MS`), avoiding PyAV API drift and bounding
+  memory for long files.
+- Added `speaker` and `objects` coverage layers. Diarization, objects and
+  graph each record an explicit `skipped`/`complete`/`empty` segment.
+- Audio events are run-scoped, not clipped to shot boundaries; videos with no
+  audio stream are `skipped` and never get fabricated activity. Audio decode
+  failures surface as `ExtractorUnavailable`.
+- A crashing extractor marks the run `failed`, removes the partial index, and
+  never leaves a half-built store as the default view. Output names are
+  collision-safe and never overwrite an existing `.svaf`/`.svaf.json`.
+- Shot intervals export as v1 `type: "scene"`, so `ingest-v2` projections are
+  readable by every v1 consumer.
 - Verified real v2 ingest on a 9 s speech clip: 10 shots, 28 words,
-  95 observations, speech/text coverage 1.0.
+  speech coverage 1.0, text `partial` (sampled OCR), 95 observations.
+  A 3-chunk ASR probe returned 31 monotonic words with correct offsets.
 - Added MCP resources `svaf://{index_id}/manifest`, `/coverage`, and
   `/timeline/{from_ms}-{to_ms}` with `index_id` allowlist checks.
 - Added a synthetic Vietnamese truth harness (cuts, `đ`, tone pairs, price)
   and tests for coverage partition math, provenance, v1 edge cases and MCP
   resource safety.
-- No v2 extractors/query planner yet; Wave 1 is storage only.
 
 ## 1.0.1 — 2026-11-30
 

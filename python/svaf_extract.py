@@ -7,9 +7,11 @@ extractors raise ``ExtractorUnavailable`` so the orchestrator can record a
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,7 +26,16 @@ class Shot:
     end_ms: int
 
 
-def detect_shots(path: str | Path, duration_ms: int, *, threshold: float = 27.0) -> list[Shot]:
+# ── Shots ───────────────────────────────────────────────────────────────────
+
+
+def detect_shots(
+    path: str | Path,
+    duration_ms: int,
+    *,
+    threshold: float = 27.0,
+    warnings: list[str] | None = None,
+) -> list[Shot]:
     """Real shot detection via PySceneDetect, falling back to ffmpeg keyframes."""
     try:
         from scenedetect import SceneManager, open_video
@@ -39,7 +50,9 @@ def detect_shots(path: str | Path, duration_ms: int, *, threshold: float = 27.0)
             Shot(int(start.seconds * 1000), int(end.seconds * 1000))
             for start, end in scenes
         ]
-    except Exception:
+    except Exception as exc:
+        if warnings is not None:
+            warnings.append(f"scene detector unavailable: {exc}")
         shots = []
 
     if not shots:
@@ -47,14 +60,20 @@ def detect_shots(path: str | Path, duration_ms: int, *, threshold: float = 27.0)
             from svaf_pipeline import _detect_scenes_sync
 
             timestamps = sorted(set(_detect_scenes_sync(str(path), duration_ms)))
+            if warnings is not None:
+                warnings.append("shot detection fell back to ffmpeg I-frame scan")
             shots = [
                 Shot(t, timestamps[i + 1] if i + 1 < len(timestamps) else duration_ms)
                 for i, t in enumerate(timestamps)
             ]
-        except Exception:
+        except Exception as exc:
+            if warnings is not None:
+                warnings.append(f"shot fallback failed: {exc}")
             shots = []
 
     if not shots:
+        if warnings is not None:
+            warnings.append("shot detection produced no cuts; using one full shot")
         shots = [Shot(0, duration_ms)]
     shots[0] = Shot(0, shots[0].end_ms)
     shots[-1] = Shot(shots[-1].start_ms, duration_ms)
@@ -65,18 +84,32 @@ def detect_shots(path: str | Path, duration_ms: int, *, threshold: float = 27.0)
     ]
 
 
-def detect_audio_events(path: str | Path, duration_ms: int) -> list[dict]:
+# ── Audio events ────────────────────────────────────────────────────────────
+
+
+def detect_audio_events(
+    path: str | Path, duration_ms: int, *, has_audio: bool = True
+) -> list[dict]:
     """Detect silence/activity with ffmpeg; no model or API is required."""
-    ffmpeg = "ffmpeg"
+    if not has_audio:
+        raise ExtractorUnavailable("no audio stream")
     command = [
-        ffmpeg, "-hide_banner", "-i", str(path),
+        "ffmpeg", "-hide_banner", "-nostdin", "-i", str(path),
+        "-vn", "-map", "0:a:0",
         "-af", "silencedetect=noise=-35dB:d=0.4",
         "-f", "null", "-",
     ]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        result = subprocess.run(
+            command, capture_output=True, text=True,
+            timeout=max(120, int(duration_ms / 1000 * 2)),
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ExtractorUnavailable(f"audio event detection failed: {exc}") from exc
+    if result.returncode != 0:
+        raise ExtractorUnavailable(
+            f"audio event detection failed (ffmpeg {result.returncode})"
+        )
     stderr = result.stderr
     starts = [int(float(v) * 1000) for v in re.findall(r"silence_start:\s*([\d.]+)", stderr)]
     ends = [int(float(v) * 1000) for v in re.findall(r"silence_end:\s*([\d.]+)", stderr)]
@@ -106,66 +139,145 @@ def detect_audio_events(path: str | Path, duration_ms: int) -> list[dict]:
     return sorted(events, key=lambda item: item["t_start_ms"])
 
 
-def transcribe_words(path: str | Path, *, model_size: str | None = None) -> list[dict]:
-    """Word-level ASR via faster-whisper. May download the model on first use."""
+# ── Speech ──────────────────────────────────────────────────────────────────
+
+DEFAULT_ASR_CHUNK_MS = 10 * 60 * 1000
+
+
+def _probe_duration_ms(path: str | Path) -> int:
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", str(path),
+            ],
+            capture_output=True, text=True, timeout=60,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return int(float(result.stdout.strip()) * 1000)
+    except Exception:
+        pass
+    return 0
+
+
+def _decode_wav(
+    path: str | Path,
+    out_name: str,
+    *,
+    start_ms: int = 0,
+    length_ms: int | None = None,
+) -> None:
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
+    ]
+    if start_ms:
+        cmd += ["-ss", f"{start_ms / 1000:.3f}"]
+    cmd += ["-i", str(path)]
+    if length_ms is not None:
+        cmd += ["-t", f"{length_ms / 1000:.3f}"]
+    cmd += [
+        "-vn", "-map", "0:a:0", "-ac", "1", "-ar", "16000",
+        "-f", "wav", out_name,
+    ]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True,
+            timeout=max(120, int((length_ms or 3600_000) / 1000 * 2)),
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ExtractorUnavailable(f"ffmpeg audio decode failed: {exc}") from exc
+    if result.returncode != 0:
+        raise ExtractorUnavailable(
+            "ffmpeg could not extract audio (no audio stream?)"
+        )
+
+
+def transcribe_words(
+    path: str | Path,
+    *,
+    model_size: str | None = None,
+    duration_ms: int | None = None,
+    chunk_ms: int = DEFAULT_ASR_CHUNK_MS,
+) -> list[dict]:
+    """Word-level ASR via faster-whisper, chunked to bound memory and uploads.
+
+    Audio is decoded through ffmpeg to 16 kHz mono WAV in ``chunk_ms`` slices;
+    word times are offset back into source time before being returned. Each
+    slice becomes a temporary WAV, so peak memory stays bounded for long files.
+    """
     if os.environ.get("SVAF_ASR", "").lower() in ("off", "0", "false"):
         raise ExtractorUnavailable("ASR disabled by SVAF_ASR")
     try:
         from faster_whisper import WhisperModel
         import numpy as np
         import wave
-        import tempfile
     except Exception as exc:
         raise ExtractorUnavailable("faster-whisper is not installed") from exc
 
     size = model_size or os.environ.get("SVAF_ASR_MODEL", "tiny")
-    tmp_name = None
-    try:
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp_name = tmp.name
-        result = subprocess.run(
-            [
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(path), "-vn", "-ac", "1", "-ar", "16000",
-                "-f", "wav", tmp_name,
-            ],
-            capture_output=True,
-            timeout=300,
-        )
-        if result.returncode != 0:
-            raise ExtractorUnavailable("ffmpeg could not extract audio")
-        with wave.open(tmp_name, "rb") as wav:
-            frames = wav.readframes(wav.getnframes())
-        audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+    total_ms = duration_ms or _probe_duration_ms(path)
+    chunk_ms = max(1_000, int(chunk_ms))
+    if total_ms > 0:
+        slices: list[tuple[int, int | None]] = []
+        offset = 0
+        while offset < total_ms:
+            length = min(chunk_ms, total_ms - offset)
+            slices.append((offset, length))
+            offset += length
+    else:
+        slices = [(0, None)]
 
+    try:
         model = WhisperModel(size, device="cpu", compute_type="int8")
-        segments, info = model.transcribe(
-            audio, word_timestamps=True, vad_filter=True, beam_size=1
-        )
-        words = []
-        for segment in segments:
-            for word in segment.words or []:
-                text = str(word.word or "").strip()
-                if not text:
-                    continue
-                words.append({
-                    "t_start_ms": max(0, int(word.start * 1000)),
-                    "t_end_ms": max(0, int(word.end * 1000)),
-                    "text": text,
-                    "confidence": float(getattr(word, "probability", 0.0) or 0.0),
-                    "language": getattr(info, "language", "unknown"),
-                })
-        return words
-    except ExtractorUnavailable:
-        raise
     except Exception as exc:
-        raise ExtractorUnavailable(f"faster-whisper failed: {exc}") from exc
-    finally:
-        if tmp_name:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
+        raise ExtractorUnavailable(f"faster-whisper model failed: {exc}") from exc
+
+    words: list[dict] = []
+    language = "unknown"
+    for offset_ms, length_ms in slices:
+        tmp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+                tmp_name = tmp.name
+            _decode_wav(path, tmp_name, start_ms=offset_ms, length_ms=length_ms)
+            with wave.open(tmp_name, "rb") as wav:
+                frames = wav.readframes(wav.getnframes())
+            audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+            segments, info = model.transcribe(
+                audio, word_timestamps=True, vad_filter=True, beam_size=1
+            )
+            language = getattr(info, "language", language) or language
+            limit = total_ms if total_ms > 0 else None
+            for segment in segments:
+                for word in segment.words or []:
+                    text = str(word.word or "").strip()
+                    if not text:
+                        continue
+                    start = offset_ms + max(0, int(word.start * 1000))
+                    end = offset_ms + max(0, int(word.end * 1000))
+                    if limit is not None:
+                        start = min(start, limit)
+                        end = min(max(start, end), limit)
+                    words.append({
+                        "t_start_ms": start,
+                        "t_end_ms": end,
+                        "text": text,
+                        "confidence": float(
+                            getattr(word, "probability", 0.0) or 0.0
+                        ),
+                        "language": language,
+                    })
+        except ExtractorUnavailable:
+            raise
+        except Exception as exc:
+            raise ExtractorUnavailable(f"faster-whisper failed: {exc}") from exc
+        finally:
+            if tmp_name:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+    return words
 
 
 def diarize_words(path: str | Path) -> list[dict]:
@@ -194,6 +306,217 @@ def diarize_words(path: str | Path) -> list[dict]:
         raise ExtractorUnavailable(f"diarization failed: {exc}") from exc
 
 
+# ── Subtitles ───────────────────────────────────────────────────────────────
+
+_SRT_FULL = re.compile(
+    r"(\d+):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{3})"
+)
+_SRT_SHORT = re.compile(
+    r"(\d{1,2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{1,2}):(\d{2})[,.](\d{3})"
+)
+_TAG = re.compile(r"<[^>]+>|\{[^}]*\}")
+
+
+def _ms(h: str | None, m: str, s: str, ms: str) -> int:
+    return (
+        (int(h) * 3600 if h else 0) + int(m) * 60 + int(s)
+    ) * 1000 + int(ms)
+
+
+def parse_subtitle_text(text: str, *, source: str = "") -> list[dict]:
+    """Parse SRT/WebVTT text into cues. Unknown markup is stripped, not kept."""
+    cues: list[dict] = []
+    lines = text.replace("\ufeff", "").splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        match = _SRT_FULL.search(line)
+        if match:
+            start = _ms(*match.group(1, 2, 3, 4))
+            end = _ms(*match.group(5, 6, 7, 8))
+            i += 1
+        else:
+            short = _SRT_SHORT.search(line)
+            if not short:
+                i += 1
+                continue
+            start = _ms(None, *short.group(1, 2, 3))
+            end = _ms(None, *short.group(4, 5, 6))
+            i += 1
+        body: list[str] = []
+        while i < len(lines) and lines[i].strip():
+            body.append(_TAG.sub("", lines[i]).strip())
+            i += 1
+        text_value = " ".join(part for part in body if part).strip()
+        if text_value and end > start:
+            cues.append({
+                "t_start_ms": start,
+                "t_end_ms": end,
+                "text": text_value,
+                "source": source,
+            })
+    return cues
+
+
+def _dedupe_cues(cues: list[dict]) -> list[dict]:
+    kept: list[dict] = []
+    for cue in sorted(cues, key=lambda c: (c["t_start_ms"], c["t_end_ms"])):
+        norm = " ".join(cue["text"].casefold().split())
+        if not norm:
+            continue
+        duplicate = False
+        for existing in kept:
+            if existing["_norm"] != norm:
+                continue
+            overlap = min(cue["t_end_ms"], existing["t_end_ms"]) - max(
+                cue["t_start_ms"], existing["t_start_ms"]
+            )
+            shorter = min(
+                cue["t_end_ms"] - cue["t_start_ms"],
+                existing["t_end_ms"] - existing["t_start_ms"],
+            )
+            if shorter > 0 and overlap / shorter >= 0.5:
+                duplicate = True
+                break
+        if not duplicate:
+            cue["_norm"] = norm
+            kept.append(cue)
+    for cue in kept:
+        cue.pop("_norm", None)
+    return kept
+
+
+def _subtitle_streams(path: str | Path) -> list[dict]:
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-select_streams", "s",
+                "-show_entries", "stream=index,codec_name:stream_tags=language,title",
+                "-of", "json", str(path),
+            ],
+            capture_output=True, text=True, timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ExtractorUnavailable(f"ffprobe failed: {exc}") from exc
+    if result.returncode != 0:
+        raise ExtractorUnavailable(f"ffprobe failed ({result.returncode})")
+    try:
+        return list(json.loads(result.stdout or "{}").get("streams") or [])
+    except ValueError:
+        return []
+
+
+def _embedded_cues(path: str | Path, index: int) -> list[dict]:
+    fd, tmp_name = tempfile.mkstemp(suffix=".srt")
+    os.close(fd)
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
+                "-i", str(path), "-map", f"0:s:{index}", "-c:s", "srt",
+                "-f", "srt", tmp_name,
+            ],
+            capture_output=True, timeout=300,
+        )
+        if result.returncode != 0:
+            raise ExtractorUnavailable(
+                f"subtitle stream {index} is not text-convertible"
+            )
+        return parse_subtitle_text(
+            Path(tmp_name).read_text(encoding="utf-8", errors="replace")
+        )
+    finally:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+
+
+def _sidecar_cues(path: str | Path) -> list[dict]:
+    base = Path(path)
+    cues: list[dict] = []
+    for suffix in (".srt", ".vtt"):
+        candidate = base.with_suffix(suffix)
+        if candidate.is_file():
+            cues.extend(parse_subtitle_text(
+                candidate.read_text(encoding="utf-8", errors="replace"),
+                source=f"sidecar:{candidate.name}",
+            ))
+    for suffix in (".ass", ".ssa"):
+        candidate = base.with_suffix(suffix)
+        if not candidate.is_file():
+            continue
+        fd, tmp_name = tempfile.mkstemp(suffix=".srt")
+        os.close(fd)
+        try:
+            result = subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-nostdin", "-i", str(candidate), "-f", "srt", tmp_name,
+                ],
+                capture_output=True, timeout=120,
+            )
+            if result.returncode == 0:
+                cues.extend(parse_subtitle_text(
+                    Path(tmp_name).read_text(encoding="utf-8", errors="replace"),
+                    source=f"sidecar:{candidate.name}",
+                ))
+        finally:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+    return cues
+
+
+def extract_subtitles(
+    path: str | Path,
+    *,
+    duration_ms: int,
+    warnings: list[str] | None = None,
+) -> list[dict]:
+    """Read embedded text subtitle streams and sidecar files.
+
+    Embedded streams come first, so they win dedupe against sidecars. Bitmap
+    subtitle streams are reported as warnings and skipped.
+    """
+    cues: list[dict] = []
+    try:
+        streams = _subtitle_streams(path)
+    except ExtractorUnavailable as exc:
+        if warnings is not None:
+            warnings.append(str(exc))
+        streams = []
+    for index, stream in enumerate(streams):
+        tags = stream.get("tags") or {}
+        label = tags.get("language") or tags.get("title") or f"s{index}"
+        try:
+            found = _embedded_cues(path, index)
+        except ExtractorUnavailable as exc:
+            if warnings is not None:
+                warnings.append(str(exc))
+            continue
+        for cue in found:
+            cue["source"] = f"embedded:{label}"
+            cue["language"] = tags.get("language")
+        cues.extend(found)
+    cues.extend(_sidecar_cues(path))
+
+    result = []
+    for cue in _dedupe_cues(cues):
+        start = max(0, min(int(cue["t_start_ms"]), duration_ms))
+        end = max(0, min(int(cue["t_end_ms"]), duration_ms))
+        if end <= start:
+            continue
+        cue["t_start_ms"] = start
+        cue["t_end_ms"] = end
+        result.append(cue)
+    return result
+
+
+# ── OCR ─────────────────────────────────────────────────────────────────────
+
+
 def ocr_shot(
     path: str | Path, shot: Shot, *, frames: int = 1, engine=None
 ) -> list[dict]:
@@ -216,7 +539,7 @@ def ocr_shot(
         if not frame_path:
             continue
         try:
-            for obs in _ocr_frame(frame_path, t_ms, engine):
+            for obs in _ocr_frame(frame_path, t_ms, engine, raise_on_error=True):
                 observations.append({
                     "t_ms": obs.t_ms,
                     "text": obs.text,
@@ -224,6 +547,8 @@ def ocr_shot(
                     "engine": obs.engine,
                     "bbox": obs.bbox,
                 })
+        except Exception as exc:
+            raise ExtractorUnavailable(f"OCR failed: {exc}") from exc
         finally:
             try:
                 os.unlink(frame_path)
