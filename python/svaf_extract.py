@@ -434,7 +434,9 @@ def _embedded_cues(path: str | Path, index: int) -> list[dict]:
             pass
 
 
-def _sidecar_cues(path: str | Path) -> list[dict]:
+def _sidecar_cues(
+    path: str | Path, warnings: list[str] | None = None
+) -> list[dict]:
     base = Path(path)
     cues: list[dict] = []
     for suffix in (".srt", ".vtt"):
@@ -460,12 +462,20 @@ def _sidecar_cues(path: str | Path) -> list[dict]:
                     capture_output=True, timeout=120,
                 )
             except (OSError, subprocess.TimeoutExpired):
+                if warnings is not None:
+                    warnings.append(
+                        f"subtitle sidecar {candidate.name} timed out"
+                    )
                 continue
             if result.returncode == 0:
                 cues.extend(parse_subtitle_text(
                     Path(tmp_name).read_text(encoding="utf-8", errors="replace"),
                     source=f"sidecar:{candidate.name}",
                 ))
+            elif warnings is not None:
+                warnings.append(
+                    f"subtitle sidecar {candidate.name} could not be converted"
+                )
         finally:
             try:
                 os.unlink(tmp_name)
@@ -505,7 +515,7 @@ def extract_subtitles(
             cue["source"] = f"embedded:{label}"
             cue["language"] = tags.get("language")
         cues.extend(found)
-    cues.extend(_sidecar_cues(path))
+    cues.extend(_sidecar_cues(path, warnings))
 
     result = []
     for cue in _dedupe_cues(cues):

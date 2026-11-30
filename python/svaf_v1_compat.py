@@ -272,13 +272,18 @@ def _import_into(doc: dict, json_path: Path, db_path: Path) -> SVAFStore:
 
 
 def _write_atomic(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".tmp")
+    import tempfile
+
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    os.close(fd)
     try:
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        Path(tmp_name).write_text(text, encoding="utf-8")
+        os.replace(tmp_name, path)
     finally:
         try:
-            tmp.unlink()
+            Path(tmp_name).unlink()
         except OSError:
             pass
 

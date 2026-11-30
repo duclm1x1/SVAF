@@ -345,15 +345,18 @@ def _write_text_failure_coverage(
     cues: list[dict],
     *,
     reason: str,
-    observations_n: int,
 ) -> None:
     """Keep subtitle-covered spans honest when OCR fails for a shot."""
     covered = _covered_ranges(cues, shot.start_ms, shot.end_ms)
-    for index, (start, end) in enumerate(covered):
+    for start, end in covered:
+        pieces = sum(
+            1 for cue in cues
+            if cue["t_start_ms"] < end and cue["t_end_ms"] > start
+        )
         store.add_coverage_segment(
             run_id=run, layer="text", t_start_ms=start, t_end_ms=end,
             status="partial", sampled_ms=end - start,
-            observations_n=observations_n if index == 0 else 0,
+            observations_n=pieces,
             extractor="subtitles", reason="subtitle text; OCR failed",
         )
     gaps = _uncovered_ranges(cues, shot.start_ms, shot.end_ms)
@@ -511,7 +514,7 @@ def ingest_v2(
                 ocr_failed += 1
                 _write_text_failure_coverage(
                     store, run, shot, shot_cues,
-                    reason=str(exc), observations_n=shot_subtitles,
+                    reason=str(exc),
                 )
                 continue
             ocr_count = _write_ocr_observations(
@@ -570,7 +573,7 @@ def ingest_v2(
                 warnings.append(str(exc))
                 store.add_coverage_segment(
                     run_id=run, layer="audio", t_start_ms=0, t_end_ms=duration,
-                    status="skipped", reason=str(exc),
+                    status="error", reason=str(exc),
                 )
         else:
             store.add_coverage_segment(

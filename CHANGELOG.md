@@ -33,10 +33,13 @@
   `empty`); vision is `partial` for a one-frame sample and `missing` beyond
   the frame cap, so `coverage_summary()` cannot claim 100% for unsampled time.
 - No-audio files short-circuit ASR/diarization (no model load) and record the
-  reason; invalid `SVAF_ASR_CHUNK_MS` falls back with a warning.
+  reason; invalid `SVAF_ASR_CHUNK_MS` falls back with a warning. An audio
+  detector failure on a file that has audio is `error`, not `skipped`.
 - Subtitle extractor timeouts and frame-extraction failures raise
   `ExtractorUnavailable` instead of crashing or reporting empty success;
   `--vision` failures, caps, and OCR crashes now appear in coverage gaps.
+- Subtitle sidecar conversion failures warn; subtitle failure coverage counts
+  pieces per span; atomic projection temp names are unique per write.
 - Social download logs go to stderr, so `ingest-v2` stdout stays one JSON
   document for URL inputs too.
 - The v1 projection is written atomically (temp + `os.replace`); the result

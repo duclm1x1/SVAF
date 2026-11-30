@@ -67,3 +67,5 @@ Ruling: text and visual layers never report complete from sampling. partial_cred
 Ruling: ASR/diarization are skipped without an audio stream rather than loading a model to fail. Cost if wrong: a video with a detached audio file needs explicit preprocessing.
 Deferred: _resolve_run_id still falls back to a building run (Wave 1 contract); chunk-boundary word duplication; subtitle sidecar language suffixes; projection observation cap 1000/interval; real paid vision and pyannote behavior.
 Final: pytest -q -> 114 passed; compileall exit 0. Real probe: 10 shots, 28 words, speech 1.0, text partial (0.033 sampled), v1 projection 10 scenes, projection ok.
+Final polish (after 7c97edf): audio detector failure is error; ASS sidecar conversion failures warn; subtitle failure coverage counts pieces per span; atomic export uses unique temp names. Tests: test_audio_detector_failure_is_error_not_skipped.
+Final: pytest -q -> 115 passed; compileall exit 0. Review verdict: Ready (no Critical/Important remaining; deferred items documented).

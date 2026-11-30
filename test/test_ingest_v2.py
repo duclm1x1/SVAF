@@ -417,3 +417,26 @@ def test_ocr_sampling_that_finds_nothing_is_partial(tmp_path, monkeypatch):
     assert text["empty_ms"] == 0
     assert text["partial_sampled_ms"] > 0
     assert 0 < text["ratio"] < 1
+
+
+@needs_ffmpeg
+def test_audio_detector_failure_is_error_not_skipped(tmp_path, monkeypatch):
+    generate(tmp_path, duration_ms=9000)
+
+    def crash(*_a, **_k):
+        raise ExtractorUnavailable("silencedetect crashed")
+
+    monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
+    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_ingest, "detect_audio_events", crash)
+
+    result = svaf_ingest.ingest_v2(
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="balanced"
+    )
+
+    audio = result["coverage"]["audio"]
+    assert audio["error_ms"] == 9000
+    assert audio["ratio"] == 0.0
+    with SVAFStore.open(result["svaf_path"]) as store:
+        gaps = store.coverage_gaps("audio")["gaps"]
+        assert gaps and gaps[0]["status"] == "error"
