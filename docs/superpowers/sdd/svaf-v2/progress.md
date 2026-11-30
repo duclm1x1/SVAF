@@ -35,3 +35,7 @@ I1 fixed: adjacent gaps merge. I2 fixed: timeline reports totals/truncated/next_
 Ruling: imported v1 documents still export verbatim (cache echo); store-level mappings are tested separately. Cost if wrong: edited v1 docs do not reflect new v2 observations.
 Deferred minors: M10 config resolved at import/case collisions, M11 unused v1 meta rows, source_sha256 not computed for v1 imports, source_status hardcoded.
 Final: `pytest -q` → 86 passed; compileall exit 0.
+Phase 2 — 52c9207 | real shot detection, word ASR, OCR tracks, audio events, v2 ingest profiles, CLI ingest-v2 | `pytest -q` → 96 passed
+Real probe: 9 s speech clip → 10 shots, 28 words, 95 observations, speech/text coverage 1.0.
+Ruling: faster-whisper 1.2.1 + av 19 fails on PyAV `metadata_errors`; ASR now decodes through ffmpeg to 16 kHz WAV → numpy, avoiding the PyAV API drift. Cost if wrong: one temp WAV per ASR run.
+Ruling: diarization (pyannote) and audio events are optional; missing diarization/pyannote records skipped coverage, audio events use ffmpeg silence/activity. Cost if wrong: max profile lacks speakers on installs without pyannote.
