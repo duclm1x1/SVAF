@@ -3,8 +3,8 @@
 
 **Version:** 1.1 — simulation-revised  
 **Date:** 2026-12-01  
-**Status:** proposed; revised after tabletop simulation; Wave 1 not started  
-**Live repo:** `D:\AI\SVAF - AI Video reading\SVAF`  
+**Status:** Wave 1 + Phase 2 implemented at `0340a04`; 115 tests passing  
+**Live repo:** `E:\AI\SVAF - AI Video reading\SVAF`  
 **Baseline:** SVAF v1.0.1, 38 tests passing, MCP 2.x, local OCR/ASR, optional vision  
 **Consolidates:** all v2 design, architecture, roadmap, and execution planning into this one document  
 **Simulation report:** `.superpowers/reviews/2026-12-01-v2-simulation.md`
@@ -1146,10 +1146,10 @@ Everything else: ruling, ledger, continue.
 
 ## 10. Environment and operations
 
-- Live repo: `D:\AI\SVAF - AI Video reading\SVAF`
-- Old-E copy: `G:\AI\SVAF - AI Video reading\SVAF` (same commit/tag, foreign ACL; do not use unless needed)
+- Live repo: `E:\AI\SVAF - AI Video reading\SVAF`
+- Stale D copy: `D:\AI\SVAF - AI Video reading\SVAF` (no `.git`; do not use)
 - Python: 3.13.12 via `uv` (project `.venv` rebuilt)
-- FFmpeg/ffprobe: `G:\AI\.Skills And Tools tổng hợp\tools\ffmpeg`
+- FFmpeg/ffprobe: `E:\AI\.Skills And Tools tổng hợp\tools\ffmpeg`
 - No node required for core; Dive plugin TS build remains outside this blueprint.
 - v1 baseline: 38 tests, MCP 2.x, local OCR/ASR.
 - Remote: `github.com/duclm1x1/SVAF` currently returns “Repository not found”; push is blocked until a reachable remote + credentials are provided. No push without explicit authorization.
