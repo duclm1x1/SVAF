@@ -350,6 +350,8 @@ def cmd_ingest_v2(args) -> int:
         vision=args.vision,
         vision_max_frames=args.vision_max_frames,
         asr_model=args.asr_model,
+        asr_mode=args.asr_mode,
+        asr_overlap_ms=args.asr_overlap_ms,
     )
     _emit(result, args.pretty)
     return 0
@@ -429,12 +431,17 @@ def build_parser() -> argparse.ArgumentParser:
                     help="enable paid vision calls (balanced/max); off by default")
     sp.add_argument("--vision-max-frames", type=int, default=20)
     sp.add_argument("--asr-model", default=None)
+    sp.add_argument("--asr-mode", choices=["local", "api", "auto"], default=None)
+    sp.add_argument("--asr-overlap-ms", type=int, default=None)
     sp.set_defaults(func=cmd_ingest_v2)
 
     return p
 
 
 def main(argv=None) -> int:
+    from svaf_env import load_env
+
+    load_env()
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)

@@ -165,7 +165,8 @@ def test_chunked_asr_offsets_words_into_source_time(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "faster_whisper", module)
 
     words = transcribe_words(
-        tmp_path / "synthetic.mp4", duration_ms=9000, chunk_ms=3000
+        tmp_path / "synthetic.mp4", duration_ms=9000,
+        chunk_ms=3000, overlap_ms=0,
     )
 
     assert [w["t_start_ms"] for w in words] == [100, 3100, 6100]
@@ -196,3 +197,25 @@ def test_missing_diarization_is_explicit(monkeypatch):
     monkeypatch.delenv("HUGGINGFACE_TOKEN", raising=False)
     with pytest.raises(ExtractorUnavailable):
         diarize_words("whatever.mp4")
+
+
+@needs_ffmpeg
+def test_language_sidecars_select_one_track(tmp_path):
+    generate(tmp_path, duration_ms=9000)
+    video = tmp_path / "synthetic.mp4"
+    (tmp_path / "synthetic.en.srt").write_text(
+        "1\n00:00:00,000 --> 00:00:02,000\nEnglish line\n", encoding="utf-8"
+    )
+    (tmp_path / "synthetic.vi.srt").write_text(
+        "1\n00:00:00,000 --> 00:00:02,000\nDòng tiếng Việt\n", encoding="utf-8"
+    )
+
+    cues = extract_subtitles(video, duration_ms=9000)
+    english = extract_subtitles(
+        video, duration_ms=9000, preferred_language="en"
+    )
+
+    assert [c["text"] for c in cues] == ["Dòng tiếng Việt"]
+    assert cues[0]["language"] == "vi"
+    assert [c["text"] for c in english] == ["English line"]
+    assert english[0]["language"] == "en"

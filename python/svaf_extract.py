@@ -15,9 +15,13 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-
-class ExtractorUnavailable(RuntimeError):
-    """The optional extractor or its model is not installed/configured."""
+from svaf_asr import (  # re-exported for the ingest API and tests
+    DEFAULT_ASR_CHUNK_MS,
+    DEFAULT_ASR_OVERLAP_MS,
+    ExtractorUnavailable,
+    plan_asr_chunks,
+    transcribe_words,
+)
 
 
 @dataclass(frozen=True)
@@ -141,145 +145,6 @@ def detect_audio_events(
 
 # ── Speech ──────────────────────────────────────────────────────────────────
 
-DEFAULT_ASR_CHUNK_MS = 10 * 60 * 1000
-
-
-def _probe_duration_ms(path: str | Path) -> int:
-    try:
-        result = subprocess.run(
-            [
-                "ffprobe", "-v", "error", "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1", str(path),
-            ],
-            capture_output=True, text=True, timeout=60,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            return int(float(result.stdout.strip()) * 1000)
-    except Exception:
-        pass
-    return 0
-
-
-def _decode_wav(
-    path: str | Path,
-    out_name: str,
-    *,
-    start_ms: int = 0,
-    length_ms: int | None = None,
-) -> None:
-    cmd = [
-        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
-    ]
-    if start_ms:
-        cmd += ["-ss", f"{start_ms / 1000:.3f}"]
-    cmd += ["-i", str(path)]
-    if length_ms is not None:
-        cmd += ["-t", f"{length_ms / 1000:.3f}"]
-    cmd += [
-        "-vn", "-map", "0:a:0", "-ac", "1", "-ar", "16000",
-        "-f", "wav", out_name,
-    ]
-    try:
-        result = subprocess.run(
-            cmd, capture_output=True,
-            timeout=max(120, int((length_ms or 3600_000) / 1000 * 2)),
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ExtractorUnavailable(f"ffmpeg audio decode failed: {exc}") from exc
-    if result.returncode != 0:
-        raise ExtractorUnavailable(
-            "ffmpeg could not extract audio (no audio stream?)"
-        )
-
-
-def transcribe_words(
-    path: str | Path,
-    *,
-    model_size: str | None = None,
-    duration_ms: int | None = None,
-    chunk_ms: int = DEFAULT_ASR_CHUNK_MS,
-) -> list[dict]:
-    """Word-level ASR via faster-whisper, chunked to bound memory and uploads.
-
-    Audio is decoded through ffmpeg to 16 kHz mono WAV in ``chunk_ms`` slices;
-    word times are offset back into source time before being returned. Each
-    slice becomes a temporary WAV, so peak memory stays bounded for long files.
-    """
-    if os.environ.get("SVAF_ASR", "").lower() in ("off", "0", "false"):
-        raise ExtractorUnavailable("ASR disabled by SVAF_ASR")
-    try:
-        from faster_whisper import WhisperModel
-        import numpy as np
-        import wave
-    except Exception as exc:
-        raise ExtractorUnavailable("faster-whisper is not installed") from exc
-
-    size = model_size or os.environ.get("SVAF_ASR_MODEL", "tiny")
-    total_ms = duration_ms or _probe_duration_ms(path)
-    chunk_ms = max(1_000, int(chunk_ms))
-    if total_ms > 0:
-        slices: list[tuple[int, int | None]] = []
-        offset = 0
-        while offset < total_ms:
-            length = min(chunk_ms, total_ms - offset)
-            slices.append((offset, length))
-            offset += length
-    else:
-        slices = [(0, None)]
-
-    try:
-        model = WhisperModel(size, device="cpu", compute_type="int8")
-    except Exception as exc:
-        raise ExtractorUnavailable(f"faster-whisper model failed: {exc}") from exc
-
-    words: list[dict] = []
-    language = "unknown"
-    for offset_ms, length_ms in slices:
-        tmp_name = None
-        try:
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                tmp_name = tmp.name
-            _decode_wav(path, tmp_name, start_ms=offset_ms, length_ms=length_ms)
-            with wave.open(tmp_name, "rb") as wav:
-                frames = wav.readframes(wav.getnframes())
-            audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-            segments, info = model.transcribe(
-                audio, word_timestamps=True, vad_filter=True, beam_size=1
-            )
-            language = getattr(info, "language", language) or language
-            limit = total_ms if total_ms > 0 else None
-            for segment in segments:
-                for word in segment.words or []:
-                    text = str(word.word or "").strip()
-                    if not text:
-                        continue
-                    start = offset_ms + max(0, int(word.start * 1000))
-                    end = offset_ms + max(0, int(word.end * 1000))
-                    if limit is not None:
-                        start = min(start, limit)
-                        end = min(max(start, end), limit)
-                    words.append({
-                        "t_start_ms": start,
-                        "t_end_ms": end,
-                        "text": text,
-                        "confidence": float(
-                            getattr(word, "probability", 0.0) or 0.0
-                        ),
-                        "language": language,
-                    })
-        except ExtractorUnavailable:
-            raise
-        except Exception as exc:
-            raise ExtractorUnavailable(f"faster-whisper failed: {exc}") from exc
-        finally:
-            if tmp_name:
-                try:
-                    os.unlink(tmp_name)
-                except OSError:
-                    pass
-    return words
-
-
 def diarize_words(path: str | Path) -> list[dict]:
     """Optional speaker diarization. Returns [] when pyannote is unavailable."""
     try:
@@ -360,13 +225,14 @@ def parse_subtitle_text(text: str, *, source: str = "") -> list[dict]:
 
 def _dedupe_cues(cues: list[dict]) -> list[dict]:
     kept: list[dict] = []
-    by_text: dict[str, list[dict]] = {}
+    by_text: dict[tuple[str, str | None], list[dict]] = {}
     for cue in sorted(cues, key=lambda c: (c["t_start_ms"], c["t_end_ms"])):
         norm = " ".join(cue["text"].casefold().split())
         if not norm:
             continue
+        key = (norm, cue.get("language"))
         duplicate = False
-        for existing in by_text.get(norm, []):
+        for existing in by_text.get(key, []):
             overlap = min(cue["t_end_ms"], existing["t_end_ms"]) - max(
                 cue["t_start_ms"], existing["t_start_ms"]
             )
@@ -379,7 +245,7 @@ def _dedupe_cues(cues: list[dict]) -> list[dict]:
                 break
         if not duplicate:
             kept.append(cue)
-            by_text.setdefault(norm, []).append(cue)
+            by_text.setdefault(key, []).append(cue)
     return kept
 
 
@@ -434,21 +300,49 @@ def _embedded_cues(path: str | Path, index: int) -> list[dict]:
             pass
 
 
+def _sidecar_language(candidate: Path, base: Path) -> str | None:
+    if candidate.stem == base.stem:
+        return None
+    middle = candidate.stem[len(base.stem) + 1:]
+    token = middle.split(".")[0] if middle else ""
+    if re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?", token):
+        return token
+    return None
+
+
+def _sidecar_candidates(base: Path) -> list[Path]:
+    candidates = [
+        base.with_suffix(suffix) for suffix in (".srt", ".vtt", ".ass", ".ssa")
+    ]
+    for suffix in (".srt", ".vtt", ".ass", ".ssa"):
+        candidates.extend(sorted(base.parent.glob(f"{base.stem}.*{suffix}")))
+    seen: set[str] = set()
+    unique: list[Path] = []
+    for candidate in candidates:
+        key = str(candidate).casefold()
+        if key not in seen:
+            seen.add(key)
+            unique.append(candidate)
+    return unique
+
+
 def _sidecar_cues(
     path: str | Path, warnings: list[str] | None = None
 ) -> list[dict]:
     base = Path(path)
     cues: list[dict] = []
-    for suffix in (".srt", ".vtt"):
-        candidate = base.with_suffix(suffix)
-        if candidate.is_file():
-            cues.extend(parse_subtitle_text(
+    for candidate in _sidecar_candidates(base):
+        if not candidate.is_file():
+            continue
+        language = _sidecar_language(candidate, base)
+        if candidate.suffix.casefold() in (".srt", ".vtt"):
+            found = parse_subtitle_text(
                 candidate.read_text(encoding="utf-8", errors="replace"),
                 source=f"sidecar:{candidate.name}",
-            ))
-    for suffix in (".ass", ".ssa"):
-        candidate = base.with_suffix(suffix)
-        if not candidate.is_file():
+            )
+            for cue in found:
+                cue["language"] = language
+            cues.extend(found)
             continue
         fd, tmp_name = tempfile.mkstemp(suffix=".srt")
         os.close(fd)
@@ -468,10 +362,13 @@ def _sidecar_cues(
                     )
                 continue
             if result.returncode == 0:
-                cues.extend(parse_subtitle_text(
+                found = parse_subtitle_text(
                     Path(tmp_name).read_text(encoding="utf-8", errors="replace"),
                     source=f"sidecar:{candidate.name}",
-                ))
+                )
+                for cue in found:
+                    cue["language"] = language
+                cues.extend(found)
             elif warnings is not None:
                 warnings.append(
                     f"subtitle sidecar {candidate.name} could not be converted"
@@ -489,6 +386,7 @@ def extract_subtitles(
     *,
     duration_ms: int,
     warnings: list[str] | None = None,
+    preferred_language: str | None = None,
 ) -> list[dict]:
     """Read embedded text subtitle streams and sidecar files.
 
@@ -526,6 +424,35 @@ def extract_subtitles(
         cue["t_start_ms"] = start
         cue["t_end_ms"] = end
         result.append(cue)
+
+    languages = sorted({
+        str(cue["language"]).casefold()
+        for cue in result if cue.get("language")
+    })
+    wanted = preferred_language or os.environ.get("SVAF_SUBTITLE_LANG")
+    if wanted:
+        chosen = [
+            cue for cue in result
+            if str(cue.get("language") or "").casefold().startswith(
+                wanted.casefold()
+            )
+        ]
+        if not chosen and warnings is not None:
+            warnings.append(
+                f"no subtitle cues in requested language {wanted!r}"
+            )
+        return chosen
+    if len(languages) > 1:
+        chosen_language = "vi" if "vi" in languages else languages[0]
+        if warnings is not None:
+            warnings.append(
+                "multiple subtitle languages "
+                f"{languages}; using {chosen_language!r}"
+            )
+        return [
+            cue for cue in result
+            if str(cue.get("language") or "").casefold() == chosen_language
+        ]
     return result
 
 

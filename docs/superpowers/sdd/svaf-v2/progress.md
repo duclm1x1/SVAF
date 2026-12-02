@@ -69,3 +69,12 @@ Deferred: _resolve_run_id still falls back to a building run (Wave 1 contract); 
 Final: pytest -q -> 114 passed; compileall exit 0. Real probe: 10 shots, 28 words, speech 1.0, text partial (0.033 sampled), v1 projection 10 scenes, projection ok.
 Final polish (after 7c97edf): audio detector failure is error; ASS sidecar conversion failures warn; subtitle failure coverage counts pieces per span; atomic export uses unique temp names. Tests: test_audio_detector_failure_is_error_not_skipped.
 Final: pytest -q -> 115 passed; compileall exit 0. Review verdict: Ready (no Critical/Important remaining; deferred items documented).
+
+Phase 2 deferred acceptance (E: root, HEAD + working changes)
+API ASR: new python/svaf_asr.py adds plan_asr_chunks (10 min core, 1.5 s forward overlap), chunked ffmpeg decode, word-level POST to /audio/transcriptions with 	imestamp_granularities[]=word, offset reassembly, core-boundary filtering and dedupe_words. --asr-mode api|auto plus SVAF_ASR_BASE_URL/SVAF_ASR_API_KEY/SVAF_TRANSCRIBE_MODEL; local mode remains default. v1 svaf_pipeline now uses the same chunked segment API before its local fallback (45-min files no longer upload one WAV).
+45-minute probe: synthetic 45:00 fixture -> 5 uploads, bytes [19,248,561 x4, 9,600,561], max 18.36 MB (<25 MB), words at [100, 600100, 1200100, 1800100, 2400100].
+Language sidecars: discovers movie.vi.srt/movie.en.vtt/ASS, stores language per cue, selects one track (SVAF_SUBTITLE_LANG; default prefers i, otherwise first) and warns when several exist; dedupe key is (text, language).
+Tests: 	est_asr.py covers 45-min chunk plan, boundary dedupe, real ffmpeg decode + fake API offsets/auth/WAV bodies, missing config; 	est_extract.py covers language sidecar selection. Suite: pytest -q -> 120 passed; compileall exit 0.
+Ruling: API ASR is opt-in (pi/uto), never triggered by a vision key alone. Cost if wrong: users expecting env-key auto-use must pass a flag.
+Ruling: API word-level requires a word-capable model (default whisper-1); a segment-only response raises instead of inventing word spans. Cost if wrong: gateways that only expose segment timestamps need local fallback.
+Blocked: real credential smoke. No process/user/machine ANTHROPIC_API_KEY, OPENAI_API_KEY, HF_TOKEN, SVAF_ASR_API_KEY or SVAF_VISION_API_KEY; no pyannote/torch installed and no HF model cache. Real 45-min API + pyannote + vision runs need keys/token (and model terms acceptance) before evidence can be recorded.

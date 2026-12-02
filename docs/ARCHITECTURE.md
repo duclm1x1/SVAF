@@ -78,7 +78,8 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_mcp_server.py` | MCP server exposing 7 tools (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
-| `python/svaf_extract.py` | Phase 2 extractors: shots, chunked word ASR, subtitles, OCR, audio events, diarization |
+| `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |
+| `python/svaf_asr.py` | Word-level ASR: local faster-whisper and chunked OpenAI-compatible API, overlap dedupe |
 | `python/svaf_ingest.py` | v2 ingest profiles (`fast`/`balanced`/`max`) writing a `.svaf` index |
 
 ## v2 full-context storage (Wave 1)
@@ -109,9 +110,13 @@ main file. The full design is in `docs/BLUEPRINT-SVAF-v2.md`.
 
 - real shot detection via PySceneDetect (ffmpeg keyframe fallback);
 - word-level ASR via faster-whisper (`word_timestamps=True`), decoded through
-  ffmpeg in 10-minute WAV chunks with offset reassembly (`SVAF_ASR_CHUNK_MS`);
-- embedded text subtitle streams plus `.srt`/`.vtt`/`.ass` sidecars, with
-  priority over OCR and text/time dedupe;
+  ffmpeg in 10-minute chunks with 1.5 s overlap and seam dedupe; `--asr-mode
+  api` uses the same chunks against an OpenAI-compatible `/audio/transcriptions`
+  endpoint (`SVAF_ASR_BASE_URL`, `SVAF_ASR_API_KEY`, `SVAF_TRANSCRIBE_MODEL`),
+  so a 45-minute file stays under the 25 MB upload limit;
+- embedded text subtitle streams plus `.srt`/`.vtt`/`.ass` sidecars (including
+  `movie.vi.srt` language suffixes), with priority over OCR, language selection
+  (`SVAF_SUBTITLE_LANG`) and text/time dedupe;
 - OCR text tracks for shots not covered by subtitles (1/2/3 frames per
   profile), recorded as `partial` with the sampled milliseconds — including
   when the sample found no text;

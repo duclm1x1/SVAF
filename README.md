@@ -165,6 +165,7 @@ python python/svaf_cli.py ingest-v2 "https://www.youtube.com/watch?v=..." --prof
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile max
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced --vision
+python python/svaf_cli.py ingest-v2 "local.mp4" --profile fast --asr-mode api
 
 # Inspect metadata and coverage
 python python/svaf_cli.py store-info output/episode.svaf
@@ -177,13 +178,20 @@ python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.jso
 Profiles: `fast` = shots + word ASR + 1 OCR frame/shot; `balanced` adds
 ffmpeg audio events and 2 OCR frames/shot; `max` adds optional pyannote
 diarization (requires `HF_TOKEN`) and 3 OCR frames/shot. Embedded and sidecar
-subtitles (`.srt`, `.vtt`, `.ass`) take priority over OCR; OCR runs only on
-shots not covered by subtitles and is recorded as sampled `partial` coverage,
-including when a sample finds no text. Vision is opt-in (`--vision`, capped by
-`--vision-max-frames`, default 20) and requires a provider key; each frame is
-`partial`, shots beyond the cap are `missing`, and provider failures are
-`error`. ASR decodes audio in 10-minute chunks with offset reassembly
-(`SVAF_ASR_CHUNK_MS` overrides the chunk size). Missing optional extractors
+subtitles (`.srt`, `.vtt`, `.ass`, including `movie.vi.srt`) take priority over
+OCR; set `SVAF_SUBTITLE_LANG=vi` to pick a track when several exist. OCR runs
+only on shots not covered by subtitles and is recorded as sampled `partial`
+coverage, including when a sample finds no text. Vision is opt-in (`--vision`,
+capped by `--vision-max-frames`, default 20) and requires a provider key; each
+frame is `partial`, shots beyond the cap are `missing`, and provider failures
+are `error`.
+
+ASR decodes audio in 10-minute chunks with 1.5 s overlap and dedupes words at
+the seams (`SVAF_ASR_CHUNK_MS`, `SVAF_ASR_OVERLAP_MS`). `--asr-mode api`
+uploads those chunks to an OpenAI-compatible `/audio/transcriptions` endpoint
+(`SVAF_ASR_BASE_URL`, `SVAF_ASR_API_KEY`, `SVAF_TRANSCRIBE_MODEL=whisper-1`);
+`auto` tries the API and falls back to local faster-whisper. A 45-minute file
+becomes five uploads under 19 MB each. Missing optional extractors
 are recorded as `skipped` coverage with a reason, never fatal. The first
 faster-whisper run downloads the selected model. Ingest never overwrites an
 existing `.svaf`/`.svaf.json` (numeric suffix on collision) and removes its
@@ -245,6 +253,7 @@ SVAF/
 │   ├── svaf_mcp_server.py    # MCP server (7 tools, stdio + streamable HTTP)
 │   ├── svaf_store.py         # v2 SQLite index (runs, coverage, evidence)
 │   ├── svaf_extract.py       # Phase 2 extractors (shots, ASR, OCR, audio)
+│   ├── svaf_asr.py           # chunked word ASR (local + API, overlap dedupe)
 │   ├── svaf_ingest.py        # v2 ingest profiles
 │   └── svaf_v1_compat.py     # v1 JSON ↔ v2 store bridge
 ├── src/                      # Dive-Agent plugin (TypeScript)

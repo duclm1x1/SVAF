@@ -14,9 +14,17 @@
 - Text ingestion reads embedded/sidecar subtitles first (`.srt`, `.vtt`,
   `.ass`, text streams) and runs OCR only on shots subtitles do not cover;
   both are recorded as sampled `partial` coverage.
-- ASR decodes audio through ffmpeg in 10-minute WAV chunks with offset
-  reassembly (`SVAF_ASR_CHUNK_MS`), avoiding PyAV API drift and bounding
-  memory for long files.
+- ASR decodes audio through ffmpeg in 10-minute WAV chunks with 1.5 s overlap
+  and seam dedupe (`SVAF_ASR_CHUNK_MS`, `SVAF_ASR_OVERLAP_MS`), avoiding PyAV
+  API drift and bounding memory for long files.
+- Added `python/svaf_asr.py` with an opt-in OpenAI-compatible API path
+  (`--asr-mode api|auto`, `SVAF_ASR_BASE_URL`, `SVAF_ASR_API_KEY`,
+  `SVAF_TRANSCRIBE_MODEL`). It requests word timestamps, offsets chunks into
+  source time and dedupes the overlap. Verified a 45-minute fixture becomes
+  five uploads (max 18.36 MB) with correct offsets.
+- Sidecar subtitles now discover language suffixes (`movie.vi.srt`), keep the
+  language on each cue, and select one track (`SVAF_SUBTITLE_LANG`) instead of
+  mixing languages.
 - Added `speaker` and `objects` coverage layers. Diarization, objects and
   graph each record an explicit `skipped`/`complete`/`empty` segment.
 - Audio events are run-scoped, not clipped to shot boundaries; videos with no

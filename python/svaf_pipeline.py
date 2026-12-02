@@ -6,10 +6,12 @@ Layer 3: Keyframe vision analysis via any OpenAI-compat or Anthropic endpoint
 Layer 4: Temporal index construction
 
 Env vars:
-  SVAF_VISION_BASE_URL     OpenAI-compat gateway (e.g. https://v98store.com/v1)
+  SVAF_VISION_BASE_URL     OpenAI-compat gateway (e.g. https://api.openai.com/v1)
   SVAF_VISION_API_KEY      API key for both vision + transcription
+  SVAF_ASR_BASE_URL        Optional ASR-only gateway override
+  SVAF_ASR_API_KEY         Optional ASR-only key override
   SVAF_VISION_MODEL        Vision model (default: claude-haiku-4-5-20251001)
-  SVAF_TRANSCRIBE_MODEL    Transcription model (default: gpt-4o-mini-transcribe)
+  SVAF_TRANSCRIBE_MODEL    Transcription model (default: whisper-1)
   ANTHROPIC_BASE_URL       Anthropic-native endpoint override
 """
 
@@ -73,11 +75,19 @@ class SVAFEvent:
 
 async def run_audio_layer(ffmpeg_input: str, duration_ms: int) -> list[TranscriptChunk]:
     loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, _transcribe_sync, ffmpeg_input)
+    return await loop.run_in_executor(
+        None, _transcribe_sync, ffmpeg_input, duration_ms
+    )
 
 
-def _transcribe_sync(ffmpeg_input: str) -> list[TranscriptChunk]:
-    """Extract audio WAV then transcribe — API first, local whisper fallback."""
+def _transcribe_sync(
+    ffmpeg_input: str, duration_ms: int = 0
+) -> list[TranscriptChunk]:
+    """Transcribe — chunked API first, local whisper fallback."""
+    api_chunks = _transcribe_via_api(ffmpeg_input, duration_ms)
+    if api_chunks is not None:
+        return api_chunks
+
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         tmp_path = tmp.name
 
@@ -94,11 +104,6 @@ def _transcribe_sync(ffmpeg_input: str) -> list[TranscriptChunk]:
 
         wav_size = os.path.getsize(tmp_path) if os.path.exists(tmp_path) else 0
         _log(f"[SVAF][audio] WAV extracted: {wav_size // 1024}KB")
-
-        # API path — uses SVAF_VISION_BASE_URL + SVAF_VISION_API_KEY
-        api_chunks = _transcribe_via_api(tmp_path)
-        if api_chunks is not None:
-            return api_chunks
 
         # Local fallback — faster-whisper
         try:
@@ -128,72 +133,34 @@ def _transcribe_sync(ffmpeg_input: str) -> list[TranscriptChunk]:
             pass
 
 
-def _transcribe_via_api(wav_path: str) -> Optional[list[TranscriptChunk]]:
-    """POST WAV to /audio/transcriptions endpoint. Returns None if not configured."""
-    base_url = os.environ.get("SVAF_VISION_BASE_URL", "").rstrip("/")
-    api_key = os.environ.get("SVAF_VISION_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")
-    model = os.environ.get("SVAF_TRANSCRIBE_MODEL", "gpt-4o-mini-transcribe")
+def _transcribe_via_api(path: str, duration_ms: int) -> Optional[list[TranscriptChunk]]:
+    """Chunked segment transcription through the configured API.
 
-    if not base_url or not api_key:
+    Returns None when the API is not configured or fails, so the caller can
+    fall back to local whisper. A 45-minute file becomes 5 uploads instead of
+    one oversized WAV.
+    """
+    from svaf_asr import api_config, transcribe_segments_api
+
+    if not api_config():
         return None
-
-    import httpx
-
-    endpoint = f"{base_url}/audio/transcriptions"
-    wav_data = Path(wav_path).read_bytes()
-    wav_size_mb = len(wav_data) / 1_048_576
-
-    _log(f"[SVAF][audio] Transcribing via API: {model} ({wav_size_mb:.1f}MB)")
-
-    transport = httpx.HTTPTransport(local_address="0.0.0.0")
     try:
-        with httpx.Client(transport=transport, timeout=120.0) as client:
-            r = client.post(
-                endpoint,
-                headers={"Authorization": f"Bearer {api_key}"},
-                files={"file": ("audio.wav", wav_data, "audio/wav")},
-                data={
-                    "model": model,
-                    "response_format": "verbose_json",
-                    "timestamp_granularities[]": "segment",
-                },
-            )
-    except Exception as e:
-        _log(f"[SVAF][audio] API request failed: {e}")
+        segments = transcribe_segments_api(path, duration_ms=duration_ms)
+    except Exception as exc:
+        _log(f"[SVAF][audio] API transcription failed: {exc}")
         return None
-
-    if r.status_code != 200:
-        _log(f"[SVAF][audio] API error {r.status_code}: {r.text[:200]}")
+    if segments is None:
         return None
-
-    try:
-        data = r.json()
-    except Exception:
-        _log(f"[SVAF][audio] API returned non-JSON: {r.text[:200]}")
-        return None
-
-    language = data.get("language", "unknown")
-    chunks = []
-    for seg in data.get("segments", []):
-        text = seg.get("text", "").strip()
-        if not text:
-            continue
-        chunks.append(TranscriptChunk(
-            t_start=int(float(seg.get("start", 0)) * 1000),
-            t_end=int(float(seg.get("end", 0)) * 1000),
-            text=text,
-            language=language,
-        ))
-
-    # Some endpoints return flat text + words instead of segments
-    if not chunks and data.get("text"):
-        chunks.append(TranscriptChunk(
-            t_start=0, t_end=0,
-            text=data["text"].strip(),
-            language=language,
-        ))
-
-    _log(f"[SVAF][audio] API transcription: {len(chunks)} segments, lang={language}")
+    chunks = [
+        TranscriptChunk(
+            t_start=int(item["t_start_ms"]),
+            t_end=int(item["t_end_ms"]),
+            text=item["text"],
+            language=item.get("language", "unknown"),
+        )
+        for item in segments
+    ]
+    _log(f"[SVAF][audio] API transcription: {len(chunks)} segments")
     return chunks
 
 

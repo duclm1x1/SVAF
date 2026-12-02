@@ -21,6 +21,7 @@ from online_reader import get_ffmpeg_input, get_video_info
 from svaf_converter import DEFAULT_OUTPUT_DIR, _auto_output_name
 from svaf_extract import (
     DEFAULT_ASR_CHUNK_MS,
+    DEFAULT_ASR_OVERLAP_MS,
     ExtractorUnavailable,
     Shot,
     detect_audio_events,
@@ -143,6 +144,22 @@ def _asr_chunk_ms(warnings: list[str]) -> int:
         return DEFAULT_ASR_CHUNK_MS
 
 
+def _asr_overlap_ms(warnings: list[str]) -> int:
+    raw = os.environ.get("SVAF_ASR_OVERLAP_MS")
+    if not raw:
+        return DEFAULT_ASR_OVERLAP_MS
+    try:
+        value = int(raw)
+        if value < 0:
+            raise ValueError
+        return value
+    except ValueError:
+        warnings.append(
+            f"invalid SVAF_ASR_OVERLAP_MS={raw!r}; using {DEFAULT_ASR_OVERLAP_MS}"
+        )
+        return DEFAULT_ASR_OVERLAP_MS
+
+
 def _ingest_speech(
     store: SVAFStore,
     run: int,
@@ -154,6 +171,8 @@ def _ingest_speech(
     has_audio: bool,
     duration_ms: int,
     chunk_ms: int,
+    overlap_ms: int,
+    asr_mode: str | None,
     warnings: list[str],
 ) -> tuple[list[dict], str, str, str | None]:
     words: list[dict] = []
@@ -168,6 +187,8 @@ def _ingest_speech(
                 model_size=asr_model,
                 duration_ms=duration_ms,
                 chunk_ms=chunk_ms,
+                overlap_ms=overlap_ms,
+                mode=asr_mode,
             )
             status = "complete" if words else "empty"
         except ExtractorUnavailable as exc:
@@ -382,10 +403,15 @@ def ingest_v2(
     vision: bool = False,
     vision_max_frames: int = 20,
     asr_model: str | None = None,
+    asr_mode: str | None = None,
+    asr_overlap_ms: int | None = None,
     vision_api_key: str | None = None,
 ) -> dict:
     if profile not in PROFILES:
         raise ValueError(f"unknown profile: {profile}")
+    from svaf_env import load_env
+
+    load_env()
     out_dir = Path(output_dir or DEFAULT_OUTPUT_DIR)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -403,6 +429,9 @@ def ingest_v2(
             raise StoreError("could not determine video duration")
         has_audio = bool(info.get("has_audio"))
         chunk_ms = _asr_chunk_ms(warnings)
+        overlap_ms = (
+            _asr_overlap_ms(warnings) if asr_overlap_ms is None else asr_overlap_ms
+        )
         source_sha = (
             _sha256_file(Path(src_path))
             if not str(src_path).startswith("http")
@@ -428,7 +457,9 @@ def ingest_v2(
                 "vision": vision and not skip_vision,
                 "vision_max_frames": vision_max_frames,
                 "asr_model": asr_model or os.environ.get("SVAF_ASR_MODEL", "tiny"),
+                "asr_mode": asr_mode or os.environ.get("SVAF_ASR", "local"),
                 "asr_chunk_ms": chunk_ms,
+                "asr_overlap_ms": overlap_ms,
                 "ocr_frames": _OCR_FRAMES[profile],
                 "has_audio": has_audio,
                 "vision_key_present": bool(
@@ -451,7 +482,7 @@ def ingest_v2(
             store, run, src_path, interval_ids,
             profile=profile, asr_model=asr_model,
             has_audio=has_audio, duration_ms=duration, chunk_ms=chunk_ms,
-            warnings=warnings,
+            overlap_ms=overlap_ms, asr_mode=asr_mode, warnings=warnings,
         )
         for shot, (_, _, _) in zip(shots, interval_ids):
             n_words = sum(
@@ -481,7 +512,8 @@ def ingest_v2(
         # ── Text: subtitles first, OCR only for uncovered shots ──────────
         try:
             cues = extract_subtitles(
-                src_path, duration_ms=duration, warnings=warnings
+                src_path, duration_ms=duration, warnings=warnings,
+                preferred_language=os.environ.get("SVAF_SUBTITLE_LANG"),
             )
         except Exception as exc:  # a hung/broken subtitle read must not kill the run
             warnings.append(f"subtitle extraction failed: {exc}")

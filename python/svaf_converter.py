@@ -153,6 +153,9 @@ class SVAFConverter:
         self.api_key = api_key
 
     async def convert(self) -> Path:
+        from svaf_env import load_env
+
+        load_env()
         from online_reader import detect_type, get_ffmpeg_input, get_video_info
         from svaf_pipeline import (
             run_audio_layer, run_scene_layer, run_vision_layer,
