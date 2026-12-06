@@ -61,7 +61,7 @@ def write_vision_manifest(
     width: int = 1280,
 ) -> Path:
     media_path = Path(media_path).resolve()
-    output_dir = Path(output_dir)
+    output_dir = Path(output_dir).resolve()
     manifest_path = output_dir / f"{media_path.stem}.vision_manifest.json"
     frame_dir = output_dir / f"{media_path.stem}.vision_frames"
     frame_dir.mkdir(parents=True, exist_ok=True)
