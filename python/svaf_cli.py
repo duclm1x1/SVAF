@@ -9,6 +9,8 @@ defaults to the plain ``<video_content>`` block; pass ``--json`` for JSON.
 
 Usage:
   python svaf_cli.py ingest <url-or-path> [--output-dir DIR] [--skip-vision] [--force]
+  python svaf_cli.py ingest-v2 <source> [--profile fast|balanced|max] [--vision-replay FILE]
+  python svaf_cli.py vision-manifest <source> [--output-dir DIR] [--frames-per-shot N]
   python svaf_cli.py summarize <svaf.json|source>
   python svaf_cli.py search <svaf.json|source> <query> [--type all|visual|transcript|text] [--max 10]
   python svaf_cli.py seek <svaf.json|source> <timestamp_ms>
@@ -352,8 +354,52 @@ def cmd_ingest_v2(args) -> int:
         asr_model=args.asr_model,
         asr_mode=args.asr_mode,
         asr_overlap_ms=args.asr_overlap_ms,
+        vision_replay=args.vision_replay,
     )
     _emit(result, args.pretty)
+    return 0
+
+
+def cmd_vision_manifest(args) -> int:
+    import os
+    import shutil
+
+    from online_reader import get_ffmpeg_input, get_video_info
+    from svaf_agent_vision import write_vision_manifest
+    from svaf_converter import DEFAULT_OUTPUT_DIR
+    from svaf_extract import detect_shots
+
+    out_dir = Path(args.output_dir or DEFAULT_OUTPUT_DIR)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    src_path, is_temp = get_ffmpeg_input(args.input)
+    try:
+        info = get_video_info(src_path)
+        duration = int(info.get("duration_ms") or 0)
+        if duration <= 0:
+            raise ValueError("could not determine video duration")
+        warnings: list[str] = []
+        shots = detect_shots(src_path, duration, warnings=warnings)
+        manifest = write_vision_manifest(
+            src_path,
+            [(shot.start_ms, shot.end_ms) for shot in shots],
+            out_dir,
+            duration_ms=duration,
+            frames_per_shot=args.frames_per_shot,
+            width=args.width,
+        )
+        _emit({
+            "status": "success",
+            "manifest_path": str(manifest),
+            "duration_ms": duration,
+            "shots": len(shots),
+            "frames": len(shots) * max(1, args.frames_per_shot),
+            "warnings": warnings,
+        }, args.pretty)
+    finally:
+        if is_temp:
+            parent = os.path.dirname(src_path)
+            if os.path.basename(parent).startswith("svaf_"):
+                shutil.rmtree(parent, ignore_errors=True)
     return 0
 
 
@@ -433,7 +479,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--asr-model", default=None)
     sp.add_argument("--asr-mode", choices=["local", "api", "auto"], default=None)
     sp.add_argument("--asr-overlap-ms", type=int, default=None)
+    sp.add_argument("--vision-replay", default=None,
+                    help="agent-generated vision replay JSON")
     sp.set_defaults(func=cmd_ingest_v2)
+
+    sp = sub.add_parser("vision-manifest")
+    sp.add_argument("input")
+    sp.add_argument("--output-dir", default=None)
+    sp.add_argument("--frames-per-shot", type=int, default=1)
+    sp.add_argument("--width", type=int, default=1280)
+    sp.set_defaults(func=cmd_vision_manifest)
 
     return p
 

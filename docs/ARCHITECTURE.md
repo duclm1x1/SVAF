@@ -75,7 +75,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_reader.py` | Query interface: `seek`, `search`, `summarize`, `to_prompt` |
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
-| `python/svaf_mcp_server.py` | MCP server exposing 7 tools (MCP SDK 2.x) |
+| `python/svaf_mcp_server.py` | MCP server exposing 9 tools (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
 | `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |
@@ -126,7 +126,12 @@ main file. The full design is in `docs/BLUEPRINT-SVAF-v2.md`.
   `speaker` coverage layer;
 - opt-in vision (`--vision`, capped by `--vision-max-frames`): one frame per
   shot is `partial` with `sampled_ms`, shots beyond the cap are `missing`,
-  and a provider failure is `error`, never `empty`.
+  and a provider failure is `error`, never `empty`;
+- agent-provided vision (`vision-manifest` → agent reads JPEGs → `--vision-replay`):
+  the current AI agent supplies descriptions with its own model, recorded with
+  `extractor="agent-vision"`, the agent model name, evidence and `partial`
+  coverage. The MCP server exposes the same loop as `svaf_vision_manifest` and
+  `svaf_ingest_agent_vision`.
 
 OCR failure preserves subtitle text already extracted for the shot and splits
 coverage into `partial` (subtitle-covered spans) and `error` (unread spans),

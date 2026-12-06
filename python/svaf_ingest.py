@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 
 from online_reader import get_ffmpeg_input, get_video_info
+from svaf_agent_vision import load_vision_replay
 from svaf_converter import DEFAULT_OUTPUT_DIR, _auto_output_name
 from svaf_extract import (
     DEFAULT_ASR_CHUNK_MS,
@@ -406,6 +407,7 @@ def ingest_v2(
     asr_mode: str | None = None,
     asr_overlap_ms: int | None = None,
     vision_api_key: str | None = None,
+    vision_replay: str | Path | None = None,
 ) -> dict:
     if profile not in PROFILES:
         raise ValueError(f"unknown profile: {profile}")
@@ -456,6 +458,11 @@ def ingest_v2(
                 "skip_vision": skip_vision,
                 "vision": vision and not skip_vision,
                 "vision_max_frames": vision_max_frames,
+                "vision_provider": (
+                    "agent-replay" if vision_replay
+                    else ("api" if vision and not skip_vision else "off")
+                ),
+                "vision_replay": str(vision_replay) if vision_replay else None,
                 "asr_model": asr_model or os.environ.get("SVAF_ASR_MODEL", "tiny"),
                 "asr_mode": asr_mode or os.environ.get("SVAF_ASR", "local"),
                 "asr_chunk_ms": chunk_ms,
@@ -628,17 +635,88 @@ def ingest_v2(
             status="skipped", reason="object/face tracking is a later wave",
         )
 
-        # ── Optional vision (opt-in, capped) ─────────────────────────────
+        # ── Vision: agent replay first, then optional API ────────────────
+        vision_frames = 0
+        vision_provider = "off"
         vision_key = (
             vision_api_key
             or os.environ.get("SVAF_VISION_API_KEY")
             or os.environ.get("ANTHROPIC_API_KEY", "")
         )
-        if (
+        if vision_replay:
+            try:
+                replay = load_vision_replay(vision_replay)
+            except ValueError as exc:
+                raise StoreError(str(exc)) from exc
+            vision_provider = "agent-replay"
+            model = replay.model or os.environ.get("SVAF_AGENT_MODEL", "agent")
+            by_interval: dict[int, list[dict]] = {}
+            outside = 0
+            for frame in replay.frames:
+                if frame["t_ms"] >= duration:
+                    outside += 1
+                    continue
+                interval_id = _interval_for(starts, interval_ids, frame["t_ms"])
+                by_interval.setdefault(interval_id, []).append(frame)
+            if outside:
+                warnings.append(
+                    f"{outside} vision replay frame(s) fell outside the video"
+                )
+            for shot, (_, _, interval_id) in zip(shots, interval_ids):
+                shot_frames = by_interval.get(interval_id, [])
+                if not shot_frames:
+                    status, reason = "missing", "no agent frame for shot"
+                else:
+                    status = "partial"
+                    reason = f"{len(shot_frames)} agent frame(s)"
+                    for frame in shot_frames:
+                        vision_frames += 1
+                        store.add_observation(
+                            interval_id,
+                            media_id=store.media_id, run_id=run,
+                            raw_t_start_ms=frame["t_ms"],
+                            raw_t_end_ms=frame["t_ms"],
+                            modality="visual", kind="description",
+                            payload={
+                                "description": frame["description"],
+                                "tags": frame["tags"],
+                                "motion_intensity": frame["motion_intensity"],
+                                "onscreen_text": frame["onscreen_text"],
+                                "provider": "agent-replay",
+                            },
+                            confidence=0.6, confidence_kind="model_score",
+                            extractor="agent-vision", extractor_version="1",
+                            model=model,
+                            time_precision="point",
+                            evidence=[EvidenceRef(
+                                modality="visual", t_start_ms=frame["t_ms"],
+                                t_end_ms=frame["t_ms"],
+                            )],
+                        )
+                store.add_coverage_segment(
+                    run_id=run, layer="visual", t_start_ms=shot.start_ms,
+                    t_end_ms=shot.end_ms, status=status,
+                    sampled_ms=(
+                        min(
+                            shot.end_ms - shot.start_ms,
+                            len(shot_frames) * _FRAME_MS,
+                        )
+                        if status == "partial" else 0
+                    ),
+                    observations_n=len(shot_frames),
+                    extractor="agent-vision",
+                    reason=reason,
+                )
+            if vision_frames == 0:
+                warnings.append(
+                    "vision replay matched no frames inside the video"
+                )
+        elif (
             profile in ("balanced", "max")
             and vision and not skip_vision and vision_key
             and vision_max_frames > 0
         ):
+            vision_provider = "api"
             try:
                 from svaf_pipeline import run_vision_layer
 
@@ -661,6 +739,7 @@ def ingest_v2(
                         status, reason = "error", "vision returned no descriptions"
                     elif analysis is not None and analysis.description:
                         status, reason = "partial", "1 frame sampled"
+                        vision_frames += 1
                         store.add_observation(
                             interval_id,
                             media_id=store.media_id, run_id=run,
@@ -733,6 +812,8 @@ def ingest_v2(
             "subtitles": len(cues),
             "subtitle_observations": subtitle_observations,
             "ocr_failures": ocr_failed,
+            "vision_provider": vision_provider,
+            "vision_frames": vision_frames,
             "projection": "ok" if json_path else "failed",
             "counts": store.counts(),
             "coverage": store.coverage_summary(),

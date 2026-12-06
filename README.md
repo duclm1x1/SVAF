@@ -147,7 +147,7 @@ python python/svaf_mcp_server.py --http --port 9000
 
 Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-Seven tools are exposed with flat arguments — see [docs/MCP.md](docs/MCP.md).
+Nine tools are exposed with flat arguments — see [docs/MCP.md](docs/MCP.md).
 
 ### v2 full-context index (preview)
 
@@ -166,6 +166,12 @@ python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile max
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced --vision
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile fast --asr-mode api
+
+# Agent-provided vision (no separate vision key)
+python python/svaf_cli.py vision-manifest "local.mp4" --output-dir work
+#   the AI agent reads the JPEGs, writes work/local.vision_replay.json
+python python/svaf_cli.py ingest-v2 "local.mp4" --profile max \
+  --vision-replay work/local.vision_replay.json
 
 # Inspect metadata and coverage
 python python/svaf_cli.py store-info output/episode.svaf
@@ -196,6 +202,17 @@ are recorded as `skipped` coverage with a reason, never fatal. The first
 faster-whisper run downloads the selected model. Ingest never overwrites an
 existing `.svaf`/`.svaf.json` (numeric suffix on collision) and removes its
 partial index if extraction crashes.
+
+### Agent vision without a second key
+
+`vision-manifest` is an MCP-shaped request/response contract for the AI agent
+already reading the video: SVAF extracts one JPEG per shot and writes timestamps
+plus the expected JSON schema; the agent reads those images with its own model
+and writes a replay; `--vision-replay` stores the descriptions as visual
+observations with `extractor="agent-vision"`, evidence and sampled `partial`
+coverage. The MCP server exposes the same loop as `svaf_vision_manifest` and
+`svaf_ingest_agent_vision`, so an MCP client can do it without a separate
+vision API key.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 
@@ -250,7 +267,7 @@ SVAF/
 │   ├── svaf_reader.py        # query interface
 │   ├── online_reader.py      # URL detection + yt-dlp + ffprobe
 │   ├── svaf_cli.py           # unified JSON CLI (used by the Dive tools)
-│   ├── svaf_mcp_server.py    # MCP server (7 tools, stdio + streamable HTTP)
+│   ├── svaf_mcp_server.py    # MCP server (9 tools, stdio + streamable HTTP)
 │   ├── svaf_store.py         # v2 SQLite index (runs, coverage, evidence)
 │   ├── svaf_extract.py       # Phase 2 extractors (shots, ASR, OCR, audio)
 │   ├── svaf_asr.py           # chunked word ASR (local + API, overlap dedupe)

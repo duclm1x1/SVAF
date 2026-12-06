@@ -33,6 +33,16 @@
 - A crashing extractor marks the run `failed`, removes the partial index, and
   never leaves a half-built store as the default view. Output names are
   collision-safe and never overwrite an existing `.svaf`/`.svaf.json`.
+- Added agent-provided vision (no second key): `vision-manifest` extracts one
+  JPEG per shot and a response schema; the current AI agent reads the frames
+  and writes a replay; `ingest-v2 --vision-replay` stores descriptions as
+  `agent-vision` observations with model name, evidence and partial coverage.
+  The MCP server exposes `svaf_vision_manifest` and
+  `svaf_ingest_agent_vision` for the same loop.
+- Verified a real agent-vision smoke on a 9 s clip with DeepSeek V4.1 Flash
+  (10 frames): 10 shots, 28 words, 10 visual observations, vision provider
+  `agent-replay`, speaker `skipped` (pyannote absent), projection 10 scenes.
+- Verified a real 45-minute local ASR run: 1,056 words, monotonic timestamps.
 - Shot intervals export as v1 `type: "scene"`, so `ingest-v2` projections are
   readable by every v1 consumer.
 - Review fix pass 2: OCR failure preserves already-extracted subtitle cues and

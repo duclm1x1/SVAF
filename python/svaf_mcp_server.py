@@ -22,9 +22,11 @@ Env vars:
 """
 
 import contextlib
+import asyncio
 import json
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -298,6 +300,136 @@ async def svaf_ingest_video(
 
     except Exception as e:
         return json.dumps({"status": "error", "error": str(e)}, indent=2)
+
+
+@mcp.tool(
+    name="svaf_vision_manifest",
+    annotations=ToolAnnotations(
+        title="SVAF Agent Vision Manifest",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def svaf_vision_manifest(
+    input: Annotated[
+        str,
+        Field(
+            min_length=3,
+            description="Video URL or local file path to extract agent frames from.",
+        ),
+    ],
+    output_dir: Annotated[
+        Optional[str],
+        Field(description="Directory for the manifest and JPEG frames. Defaults to the SVAF cache dir."),
+    ] = None,
+    frames_per_shot: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=4,
+            description="Frames to request per shot (default: 1).",
+        ),
+    ] = 1,
+) -> str:
+    """Write an agent-facing vision manifest: one JPEG per shot plus timestamps.
+
+    The calling AI agent reads the listed frames with its own vision model and
+    writes a replay JSON with ``t_ms`` and ``description`` for each frame. Pass
+    that file to ``svaf_ingest_agent_vision``. This keeps vision on the model
+    the agent already has, with no separate API key.
+    """
+    from online_reader import get_ffmpeg_input, get_video_info
+    from svaf_agent_vision import write_vision_manifest
+    from svaf_extract import detect_shots
+
+    out_dir = Path(output_dir or SVAF_DIR)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    src_path, is_temp = await asyncio.to_thread(get_ffmpeg_input, input)
+    try:
+        info = await asyncio.to_thread(get_video_info, src_path)
+        duration = int(info.get("duration_ms") or 0)
+        if duration <= 0:
+            raise ValueError("could not determine video duration")
+        shots = await asyncio.to_thread(detect_shots, src_path, duration)
+        manifest = await asyncio.to_thread(
+            write_vision_manifest,
+            src_path,
+            [(shot.start_ms, shot.end_ms) for shot in shots],
+            out_dir,
+            duration_ms=duration,
+            frames_per_shot=frames_per_shot,
+        )
+        return json.dumps({
+            "status": "success",
+            "manifest_path": str(manifest),
+            "duration_ms": duration,
+            "shots": len(shots),
+            "frames": len(shots) * frames_per_shot,
+        }, ensure_ascii=False)
+    finally:
+        if is_temp:
+            parent = os.path.dirname(src_path)
+            if os.path.basename(parent).startswith("svaf_"):
+                shutil.rmtree(parent, ignore_errors=True)
+
+
+@mcp.tool(
+    name="svaf_ingest_agent_vision",
+    annotations=ToolAnnotations(
+        title="SVAF Ingest with Agent Vision",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def svaf_ingest_agent_vision(
+    input: Annotated[
+        str,
+        Field(min_length=3, description="Video URL or local file path to ingest."),
+    ],
+    replay_path: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description=(
+                "Path to the agent-written vision replay JSON: "
+                "{frames:[{t_ms, description, tags, onscreen_text, motion_intensity}]}."
+            ),
+        ),
+    ],
+    profile: Annotated[
+        Literal["fast", "balanced", "max"],
+        Field(description="Ingest profile. max also attempts diarization."),
+    ] = "max",
+    output_dir: Annotated[
+        Optional[str],
+        Field(description="Directory for the .svaf index. Defaults to the SVAF cache dir."),
+    ] = None,
+    asr_mode: Annotated[
+        Literal["local", "api", "auto"],
+        Field(description="local faster-whisper (default), API, or auto fallback."),
+    ] = "local",
+) -> str:
+    """Ingest a video into a v2 .svaf index using an agent vision replay.
+
+    Call ``svaf_vision_manifest`` first, read the frames with your own vision,
+    write the replay JSON, then call this tool. Visual observations, evidence
+    and sampled coverage are written exactly like the API vision provider.
+    """
+    from svaf_ingest import ingest_v2
+
+    result = await asyncio.to_thread(
+        ingest_v2,
+        input,
+        output_dir or str(SVAF_DIR),
+        profile=profile,
+        vision_replay=replay_path,
+        asr_mode=asr_mode,
+    )
+    return json.dumps(result, ensure_ascii=False)
 
 
 @mcp.tool(

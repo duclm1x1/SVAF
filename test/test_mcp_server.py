@@ -22,7 +22,7 @@ def _text(result) -> str:
     return result.content[0].text
 
 
-def test_lists_seven_flat_tool_schemas():
+def test_lists_flat_tool_schemas():
     async def scenario():
         async with Client(svaf_mcp_server.mcp) as client:
             return await client.list_tools()
@@ -38,6 +38,8 @@ def test_lists_seven_flat_tool_schemas():
         "svaf_list_scenes",
         "svaf_to_prompt",
         "svaf_list_cached",
+        "svaf_vision_manifest",
+        "svaf_ingest_agent_vision",
     }
 
     by_name = {tool.name: tool for tool in tools}
@@ -55,6 +57,12 @@ def test_lists_seven_flat_tool_schemas():
     }
     assert "params" not in by_name["svaf_ingest_video"].input_schema["properties"]
     assert by_name["svaf_ingest_video"].input_schema["required"] == ["input"]
+    assert set(by_name["svaf_vision_manifest"].input_schema["properties"]) == {
+        "input", "output_dir", "frames_per_shot",
+    }
+    assert set(by_name["svaf_ingest_agent_vision"].input_schema["properties"]) == {
+        "input", "replay_path", "profile", "output_dir", "asr_mode",
+    }
     for tool in tools:
         assert "params (" not in (tool.description or "")
 
@@ -126,3 +134,53 @@ def test_ingest_keeps_stdout_clean_for_stdio_transport(
 
     assert json.loads(payload)["status"] == "success"
     assert captured.out == ""
+
+
+@needs_ffmpeg
+def test_mcp_agent_vision_manifest_and_ingest(
+    tmp_path, monkeypatch, sample_video
+):
+    monkeypatch.setattr(svaf_mcp_server, "SVAF_DIR", tmp_path)
+
+    async def scenario():
+        async with Client(svaf_mcp_server.mcp) as client:
+            manifest_result = await client.call_tool(
+                "svaf_vision_manifest",
+                {
+                    "input": str(sample_video.resolve()),
+                    "output_dir": str(tmp_path),
+                    "frames_per_shot": 1,
+                },
+            )
+            manifest = json.loads(_text(manifest_result))
+            doc = json.loads(
+                open(manifest["manifest_path"], encoding="utf-8").read()
+            )
+            replay = tmp_path / "replay.json"
+            replay.write_text(json.dumps({
+                "model": "agent-test",
+                "frames": [{
+                    "t_ms": doc["frames"][0]["t_ms"],
+                    "description": "agent frame",
+                    "tags": ["test"],
+                    "onscreen_text": [],
+                    "motion_intensity": 0.0,
+                }],
+            }), encoding="utf-8")
+            ingest_result = await client.call_tool(
+                "svaf_ingest_agent_vision",
+                {
+                    "input": str(sample_video.resolve()),
+                    "replay_path": str(replay),
+                    "profile": "fast",
+                    "output_dir": str(tmp_path),
+                },
+            )
+            return manifest, json.loads(_text(ingest_result))
+
+    manifest, result = _run(scenario())
+
+    assert manifest["frames"] == manifest["shots"]
+    assert result["vision_provider"] == "agent-replay"
+    assert result["vision_frames"] == 1
+    assert (tmp_path / "svaf_test.svaf").exists()

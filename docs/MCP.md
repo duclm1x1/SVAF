@@ -17,9 +17,25 @@ All arguments are flat objects — no nested `params` wrapper.
 | `svaf_list_scenes` | yes | `svaf_path` |
 | `svaf_to_prompt` | yes | `svaf_path` |
 | `svaf_list_cached` | yes | — |
+| `svaf_vision_manifest` | no | `input` (required), `output_dir`, `frames_per_shot` |
+| `svaf_ingest_agent_vision` | no | `input` (required), `replay_path` (required), `profile`, `output_dir`, `asr_mode` |
 
 `svaf_path` is either a `.svaf.json` path or a source URL/path that was already
 ingested. `svaf_ingest_video` reuses the cache unless `force_reingest: true`.
+
+## Agent vision loop
+
+`svaf_vision_manifest` extracts one JPEG per shot and returns a manifest with
+timestamps and the expected reply schema. The MCP client reads those local
+images with its own vision model, writes:
+
+```json
+{"model":"<agent model>","frames":[{"t_ms":516,"description":"...","tags":["..."],"onscreen_text":["..."],"motion_intensity":0.1}]}
+```
+
+then calls `svaf_ingest_agent_vision` with `replay_path`. Visual observations,
+evidence and sampled coverage are written exactly like the API provider, with
+no separate vision key. Server and client must share a filesystem.
 
 ## Transports
 

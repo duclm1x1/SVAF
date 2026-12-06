@@ -33,7 +33,7 @@ def _wait_for_port(port: int, process: subprocess.Popen, timeout: float = 60.0) 
     pytest.fail(f"MCP HTTP server did not listen on port {port} within {timeout}s")
 
 
-def test_streamable_http_serves_the_same_seven_tools():
+def test_streamable_http_serves_the_same_nine_tools():
     port = _free_port()
     env = {
         **os.environ,
@@ -58,7 +58,7 @@ def test_streamable_http_serves_the_same_seven_tools():
                 return await client.list_tools()
 
         tools = asyncio.run(scenario()).tools
-        assert len(tools) == 7
+        assert len(tools) == 9
         assert {tool.name for tool in tools} == {
             "svaf_ingest_video",
             "svaf_summarize_video",
@@ -67,6 +67,8 @@ def test_streamable_http_serves_the_same_seven_tools():
             "svaf_list_scenes",
             "svaf_to_prompt",
             "svaf_list_cached",
+            "svaf_vision_manifest",
+            "svaf_ingest_agent_vision",
         }
     finally:
         process.terminate()

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "model": "deepseek-v4.1-flash-1017",
+  "source": "path/to/video.mp4",
+  "frames": [
+    {
+      "t_ms": 516,
+      "description": "A table of Vietnamese dishes beside a window; spring rolls, rice and a clay-pot braise.",
+      "tags": ["Vietnamese food", "restaurant", "spring rolls"],
+      "onscreen_text": ["Cheapest Michelin Restaurant in the World VN"],
+      "motion_intensity": 0.1
+    }
+  ]
+}

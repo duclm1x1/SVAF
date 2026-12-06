@@ -78,3 +78,13 @@ Tests: 	est_asr.py covers 45-min chunk plan, boundary dedupe, real ffmpeg decode
 Ruling: API ASR is opt-in (pi/uto), never triggered by a vision key alone. Cost if wrong: users expecting env-key auto-use must pass a flag.
 Ruling: API word-level requires a word-capable model (default whisper-1); a segment-only response raises instead of inventing word spans. Cost if wrong: gateways that only expose segment timestamps need local fallback.
 Blocked: real credential smoke. No process/user/machine ANTHROPIC_API_KEY, OPENAI_API_KEY, HF_TOKEN, SVAF_ASR_API_KEY or SVAF_VISION_API_KEY; no pyannote/torch installed and no HF model cache. Real 45-min API + pyannote + vision runs need keys/token (and model terms acceptance) before evidence can be recorded.
+
+Phase 2 hybrid agent vision (no new keys)
+New python/svaf_agent_vision.py: ision-manifest extracts one JPEG per shot + timestamps + response schema; load_vision_replay validates the agent reply. ingest-v2 --vision-replay writes visual observations with extractor gent-vision, the agent model name, evidence and sampled partial coverage; shots without a frame are missing.
+MCP: server now exposes svaf_vision_manifest and svaf_ingest_agent_vision, so an MCP client can request frames, use its own vision model and ingest the replay. Tool count 7 -> 9; tests updated.
+Real smoke (9 s Vietnam food clip, model deepseek-v4.1-flash-1017): 10 shots, 10 frames, 28 words, 10 agent visual observations, vision provider gent-replay, visual coverage partial 0.033, audio 1.0, speaker skipped (pyannote.audio is not installed), v1 projection 10 scenes.
+45-minute local ASR real run: 1,056 words, monotonic, 496 s, 81.8 MB WAV; chunk planning also proven for the API path at 5 uploads / 18.36 MB max with a fake gateway.
+Tests: agent vision manifest/replay, MCP manifest+ingest round trip, CLI manifest+replay; pytest -q -> 127 passed; compileall exit 0.
+Ruling: agent vision is a replay contract, not a live provider. The agent reads local JPEGs; SVAF records model + evidence. Cost if wrong: no automatic frame analysis without an agent or API.
+Ruling: MCP tools accept local frame paths, so server and agent must share a filesystem (the current product is local-first). Cost if wrong: remote MCP deployments need a file-transfer resource later.
+Still blocked: real pyannote speaker diarization (no HF_TOKEN, pyannote/torch absent). Real hosted ASR/vision also unneeded for the hybrid path.
