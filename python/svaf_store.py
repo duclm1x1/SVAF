@@ -1156,6 +1156,7 @@ class SVAFStore:
                 text = " ".join(str(value) for value in (
                     payload.get("text"),
                     payload.get("description"),
+                    payload.get("label"),
                     " ".join(payload.get("onscreen_text") or []),
                 ) if value)
                 if text.strip():
@@ -1204,8 +1205,18 @@ class SVAFStore:
             )
             return len(rows)
 
-    def search(self, query: str, *, limit: int = 10) -> list[dict]:
-        terms = " ".join(re.findall(r"[^\W_]+", str(query), re.UNICODE))
+    def search(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        raw: bool = False,
+        start_ms: int | None = None,
+        end_ms: int | None = None,
+    ) -> list[dict]:
+        terms = str(query).strip() if raw else " ".join(
+            re.findall(r"[^\W_]+", str(query), re.UNICODE)
+        )
         if not terms:
             return []
         self._ensure_search_table()
@@ -1214,10 +1225,14 @@ class SVAFStore:
                 """
                 SELECT text, kind, ref_id, t_start_ms, t_end_ms,
                        bm25(search_fts) AS rank
-                FROM search_fts WHERE search_fts MATCH ?
+                FROM search_fts
+                WHERE search_fts MATCH ?
+                  AND (? IS NULL OR t_end_ms >= ?)
+                  AND (? IS NULL OR t_start_ms <= ?)
                 ORDER BY rank LIMIT ?
                 """,
-                (terms, max(1, min(limit, 100))),
+                (terms, start_ms, start_ms, end_ms, end_ms,
+                 max(1, min(limit, 100))),
             ).fetchall()
         return [
             {

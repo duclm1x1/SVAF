@@ -101,6 +101,11 @@ def _event_claims(store, run_id, event_id, observations, speaker_entity):
     speech = [item for item in observations if item["modality"] == "speech"]
     visual = [item for item in observations if item["modality"] == "visual"]
     text = [item for item in observations if item["modality"] == "text"]
+    audio = [
+        item for item in observations
+        if item["modality"] == "audio"
+        and item["kind"] == "sound_event"
+    ]
     if speech:
         quote = " ".join(
             str(item["payload"].get("text") or "") for item in speech
@@ -152,6 +157,28 @@ def _event_claims(store, run_id, event_id, observations, speaker_entity):
                 evidence=[(evidence, "supports")],
                 run_id=run_id, predicate="displays",
             ))
+    if audio:
+        seen_labels = set()
+        for item in sorted(
+            audio, key=lambda row: -float(row.get("confidence") or 0)
+        ):
+            label = str(item["payload"].get("label") or "").strip()
+            if not label or label in seen_labels:
+                continue
+            evidence = _evidence_id(store, item["id"])
+            if not evidence:
+                continue
+            seen_labels.add(label)
+            claims.append(store.add_claim(
+                text=f"Sound: {label}",
+                t_start_ms=item["t_start_ms"], t_end_ms=item["t_end_ms"],
+                confidence=float(item.get("confidence") or 0.6),
+                confidence_kind="model_score",
+                evidence=[(evidence, "supports")],
+                run_id=run_id, predicate="sounds",
+            ))
+            if len(seen_labels) >= 3:
+                break
     return claims
 
 

@@ -10,6 +10,11 @@
   vs neural **1.00 / 1.00**. See `docs/RETRIEVAL-BENCHMARK.md`.
 - Real-video 20-question benchmark on a two-speaker clip with real ASR,
   diarization and graph: **Recall@10 1.0 / MRR 0.72**, zero uncited claims.
+- Sound understanding: opt-in PANNs AudioSet tracks (`ingest-v2 --sound`,
+  `svaf_sound.py`) detect gunfire, music, sirens, vehicles, footsteps and
+  alarms as `sound_event` observations with evidence. The 15-minute game video
+  yielded 386 merged events; a 10-question retrieval check scored 10/10. See
+  `docs/SOUND-BENCHMARK.md`.
 - Agent vision applied to an existing index (`vision-apply`), with idempotent
   replacement of prior agent observations and honest visual coverage.
 - Visual benchmark on 20 YouTube keyframes: **20/20 cited answers, MRR 0.65**

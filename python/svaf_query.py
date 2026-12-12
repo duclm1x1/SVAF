@@ -16,6 +16,9 @@ _STOPWORDS = {
     "the", "a", "an", "what", "when", "where", "who", "why", "how",
     "is", "are", "was", "were", "does", "do", "did", "at", "in", "on",
     "of", "to", "for", "and", "or", "this", "that", "video", "show",
+    "there", "which", "whose", "about", "shown", "screen", "visible",
+    "kind", "many", "much", "playing", "play", "audible", "hear",
+    "sound", "sounds",
 }
 
 
@@ -35,6 +38,17 @@ def _terms(question: str) -> str:
         if word not in _STOPWORDS and len(word) > 1
     ]
     return " ".join(words)
+
+
+def _fts_query(question: str) -> str:
+    words = _terms(question).split()
+    parts = []
+    for word in words:
+        variants = {word}
+        if word.endswith("s") and len(word) > 3:
+            variants.add(word[:-1])
+        parts.append("(" + " OR ".join(sorted(variants)) + ")")
+    return " AND ".join(parts)
 
 
 def _ensure_index(store: SVAFStore, run_id: int | None = None) -> int:
@@ -133,7 +147,15 @@ def retrieve(
 ) -> list[dict]:
     _ensure_index(store)
     terms = _terms(question)
-    lexical = store.search(terms, limit=max(top_k * 3, 10)) if terms else []
+    lexical = store.search(
+        _fts_query(question) or terms,
+        limit=max(top_k * 3, 10),
+        raw=True,
+        start_ms=(
+            max(0, at_ms - window_ms) if at_ms is not None else None
+        ),
+        end_ms=(at_ms + window_ms if at_ms is not None else None),
+    ) if terms else []
     from svaf_vector import enabled, search_vectors
 
     vector = (

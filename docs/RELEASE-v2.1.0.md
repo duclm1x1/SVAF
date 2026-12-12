@@ -13,6 +13,9 @@ Released locally on 2026-12-12. No remote push was performed.
 - **Direct YouTube test**: 15:25 video ingested to 160 shots / 2,365 words /
   547 claims; DeepSeek answered 12/12 questions with timestamps from the SVAF
   block alone, then described 20 keyframes applied with `vision-apply`.
+- **Sound understanding**: opt-in PANNs AudioSet tracks detect gunfire, music,
+  sirens, vehicles and alarms; 386 events on the 15-minute game video, 10/10
+  on a time-pinned retrieval check. DeepSeek cannot hear audio; PANNs does.
 - **Vision-apply**: an agent replay can be applied to an existing index without
   re-ingesting; visual coverage is replaced and marked partial/missing honestly.
   Visual benchmark: 20/20 cited answers, MRR 0.65, against manually authored
@@ -25,7 +28,7 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Verification
 
-- `pytest -q` → 163 passed (final run)
+- `pytest -q` → 166 passed (final run)
 - `compileall` → exit 0
 - Local tag: `v2.1.0`
 

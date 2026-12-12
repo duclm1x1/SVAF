@@ -452,3 +452,34 @@ def test_audio_detector_failure_is_error_not_skipped(tmp_path, monkeypatch):
     with SVAFStore.open(result["svaf_path"]) as store:
         gaps = store.coverage_gaps("audio")["gaps"]
         assert gaps and gaps[0]["status"] == "error"
+
+
+@needs_ffmpeg
+def test_sound_flag_records_sound_events(tmp_path, monkeypatch):
+    generate(tmp_path, duration_ms=9000)
+    monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
+    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_ingest, "detect_audio_events", _silence_events)
+    import svaf_sound
+
+    monkeypatch.setattr(
+        svaf_sound, "detect_sound_events",
+        lambda *_a, **_k: [{
+            "label": "Gunshot, gunfire", "score": 0.9,
+            "t_start_ms": 1000, "t_end_ms": 2000,
+        }],
+    )
+
+    result = svaf_ingest.ingest_v2(
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out",
+        profile="balanced", sound=True,
+    )
+
+    with SVAFStore.open(result["svaf_path"]) as store:
+        events = [
+            item for item in store.observations(modality="audio")
+            if item["kind"] == "sound_event"
+        ]
+        assert len(events) == 1
+        assert events[0]["payload"]["label"] == "Gunshot, gunfire"
+    assert result["coverage"]["audio"]["observations_n"] >= 1

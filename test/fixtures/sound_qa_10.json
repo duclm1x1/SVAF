@@ -1,0 +1,12 @@
+[
+  {"at": "05:46", "question": "Is there gunfire?", "expected": ["gunfire", "gunshot", "machine gun"]},
+  {"at": "14:06", "question": "Is there gunfire?", "expected": ["gunfire", "gunshot"]},
+  {"at": "06:12", "question": "Are there sirens?", "expected": ["siren"]},
+  {"at": "00:25", "question": "Is there music?", "expected": ["music"]},
+  {"at": "10:55", "question": "Is music playing?", "expected": ["music"]},
+  {"at": "12:03", "question": "Are there sirens?", "expected": ["siren"]},
+  {"at": "06:11", "question": "Is a vehicle audible?", "expected": ["vehicle", "truck", "car"]},
+  {"at": "08:27", "question": "Is a vehicle audible?", "expected": ["vehicle", "truck", "car"]},
+  {"at": "13:44", "question": "Is music playing?", "expected": ["music"]},
+  {"at": "15:23", "question": "Is music playing?", "expected": ["music"]}
+]

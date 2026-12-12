@@ -442,6 +442,7 @@ def ingest_v2(
     asr_overlap_ms: int | None = None,
     vision_api_key: str | None = None,
     vision_replay: str | Path | None = None,
+    sound: bool = False,
 ) -> dict:
     if profile not in PROFILES:
         raise ValueError(f"unknown profile: {profile}")
@@ -504,6 +505,7 @@ def ingest_v2(
                 "ocr_frames": _OCR_FRAMES[profile],
                 "has_audio": has_audio,
                 "diarizer": os.environ.get("SVAF_DIARIZER", "auto"),
+                "sound": sound,
                 "vision_key_present": bool(
                     vision_api_key
                     or os.environ.get("SVAF_VISION_API_KEY")
@@ -641,11 +643,46 @@ def ingest_v2(
                             t_end_ms=event["t_end_ms"],
                         )],
                     )
+                sound_events = 0
+                if sound:
+                    try:
+                        from svaf_sound import detect_sound_events
+
+                        found = detect_sound_events(
+                            src_path, duration, threshold=0.2, top_k=5
+                        )
+                        for sound_event in found:
+                            store.add_observation(
+                                None,
+                                media_id=store.media_id, run_id=run,
+                                raw_t_start_ms=sound_event["t_start_ms"],
+                                raw_t_end_ms=sound_event["t_end_ms"],
+                                modality="audio", kind="sound_event",
+                                payload={
+                                    "label": sound_event["label"],
+                                    "score": sound_event["score"],
+                                    "provider": "panns",
+                                },
+                                confidence=max(
+                                    0.0, min(float(sound_event["score"]), 1.0)
+                                ),
+                                confidence_kind="model_score",
+                                extractor="panns", extractor_version="1",
+                                model="Cnn14_mAP=0.431",
+                                evidence=[EvidenceRef(
+                                    modality="audio",
+                                    t_start_ms=sound_event["t_start_ms"],
+                                    t_end_ms=sound_event["t_end_ms"],
+                                )],
+                            )
+                        sound_events = len(found)
+                    except Exception as exc:
+                        warnings.append(f"sound events failed: {exc}")
                 store.add_coverage_segment(
                     run_id=run, layer="audio", t_start_ms=0, t_end_ms=duration,
                     status="complete" if events else "empty",
-                    observations_n=len(events),
-                    extractor="ffmpeg-silencedetect",
+                    observations_n=len(events) + sound_events,
+                    extractor="ffmpeg-silencedetect+panns" if sound_events else "ffmpeg-silencedetect",
                 )
             except ExtractorUnavailable as exc:
                 warnings.append(str(exc))

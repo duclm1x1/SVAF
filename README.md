@@ -164,6 +164,7 @@ python python/svaf_cli.py store-import output/episode.svaf.json output/episode.s
 python python/svaf_cli.py ingest-v2 "https://www.youtube.com/watch?v=..." --profile fast
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile max
+python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced --sound
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced --vision
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile fast --asr-mode api
 
@@ -234,6 +235,15 @@ coverage. The MCP server exposes the same loop as `svaf_vision_manifest` and
 `svaf_ingest_agent_vision`, so an MCP client can do it without a separate
 vision API key. `HF_TOKEN` is only for pyannote's gated speaker weights; an LLM
 such as DeepSeek cannot replace diarization.
+
+### Sound understanding
+
+`ingest-v2 --sound` adds PANNs AudioSet labels (gunfire, music, sirens,
+vehicles, footsteps, alarms) as `sound_event` observations with evidence.
+The model is local and opt-in because inference is heavy for long videos.
+DeepSeek can read the resulting labels but cannot hear the audio itself. A
+10-question retrieval check scores 10/10; see
+[docs/SOUND-BENCHMARK.md](docs/SOUND-BENCHMARK.md).
 
 ### Ask at a timestamp
 
@@ -339,6 +349,7 @@ SVAF/
 │   ├── svaf_answer.py        # deterministic cited answer at a timestamp
 │   ├── svaf_query.py         # FTS5 retrieval, cited query, zoom, verify
 │   ├── svaf_graph.py         # Phase 3 fusion: events, entities, claims, summaries
+│   ├── svaf_sound.py        # PANNs AudioSet sound events
 │   ├── svaf_ingest.py        # v2 ingest profiles
 │   └── svaf_v1_compat.py     # v1 JSON ↔ v2 store bridge
 ├── src/                      # Dive-Agent plugin (TypeScript)

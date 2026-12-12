@@ -155,3 +155,7 @@ Visual benchmark + agent replay apply
 pyannote still blocked: no HF_TOKEN, pyannote absent. HF_TOKEN is for gated speaker weights; DeepSeek cannot substitute diarization.
 Cross-model visual labels
 Claude Haiku 5.5 and Gemini 4 Argon independently labeled the same 20 frames with no access to the fixture/descriptions: both 20/20 against the current labels. Disagreements for human review: Q12 armored truck vs pickup truck, Q17 orange vs brown duffel bag; Q9 office/conference and Q4 hostage/posture added as accepted label synonyms. Answers and comparison under `docs/visual-review/` (`claude_answers.json`, `gemini_answers.json`, `cross_model.json`). Human `labels.csv` verification remains pending; docs still say not human-validated.
+Sound understanding (PANNs)
+Installed `panns-inference` 0.1.1 + Cnn14 checkpoint and AudioSet labels; added `svaf_sound.py` (1s/0.5s windows, top-5, threshold 0.2) and `--sound` ingest option. Sound events are audio observations with evidence and graph claims (predicate `sounds`); FTS indexes payload label.
+YouTube 15:25 video: 386 merged events; labels include Gunshot/gunfire, Machine gun, sirens, Music, Vehicle. Ten time-pinned retrieval questions: 10/10 after query terms/time filtering. Docs: `docs/SOUND-BENCHMARK.md`.
+Caveat: questions were chosen from detected events, so this is grounding/retrieval, not independent sound accuracy; no human audio labels. DeepSeek cannot hear audio; PANNs does the sound classification.
