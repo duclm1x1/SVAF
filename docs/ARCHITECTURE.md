@@ -83,6 +83,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_diarize.py` | Speaker diarization: pyannote or open SpeechBrain ECAPA |
 | `python/svaf_agent_vision.py` | Agent vision manifest/replay contract |
 | `python/svaf_answer.py` | Deterministic cited answer at a timestamp |
+| `python/svaf_graph.py` | Phase 3 fusion: events, entities, relations, claims, summaries |
 | `python/svaf_der.py` | Frame-based diarization error rate |
 | `python/svaf_ingest.py` | v2 ingest profiles (`fast`/`balanced`/`max`) writing a `.svaf` index |
 
@@ -149,6 +150,26 @@ optional extractors are recorded as `skipped` coverage with a reason. A crash
 marks the run `failed` and removes the partial index; output paths are
 collision-safe and never overwrite an existing `.svaf`/`.svaf.json`. The store
 remains run-scoped; the latest `ready` run is the default view.
+
+### Phase 3 graph
+
+`graph-build` is a deterministic second pass over a ready run:
+
+- **events** are scene intervals linked to every overlapping observation
+  (`event_observations`), so speech/visual/text/audio stay traceable;
+- **entities** use `UNIQUE(kind, name_norm)` with number canonicalization
+  (`2,000` / `2000` / `two thousand`) and money/date/name extraction;
+- **relations** link a speaker (or `source:media`) to mentioned entities with
+  an existing `evidence_id`;
+- **claims** carry exact extractive text, `claim_evidence(stance)` rows and
+  model/heuristic confidence;
+- **summaries** are written at `micro`, `meso` and `macro` levels with run id
+  and evidence ids.
+
+A rebuild clears the run's events/relations/claims/summaries first. No LLM is
+involved; `verify_graph()` fails on uncited relations/claims, orphan entities
+or events without observations. The optional LLM-assisted builder is a later
+provider on top of the same schema.
 
 ## Token economics
 

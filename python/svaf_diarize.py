@@ -50,7 +50,13 @@ def _speech_regions(audio, sampling_rate: int) -> list[tuple[float, float]]:
     try:
         spans = get_speech_timestamps(
             audio,
-            VadOptions(min_silence_duration_ms=300, speech_pad_ms=100),
+            VadOptions(
+                threshold=_env_float("SVAF_DIARIZER_VAD_THRESHOLD", 0.3),
+                min_silence_duration_ms=_env_int(
+                    "SVAF_DIARIZER_VAD_MIN_SILENCE_MS", 150
+                ),
+                speech_pad_ms=_env_int("SVAF_DIARIZER_VAD_PAD_MS", 300),
+            ),
             sampling_rate=sampling_rate,
         )
     except Exception as exc:
@@ -160,6 +166,171 @@ def cluster_embeddings(
     return [int(label) for label in labels]
 
 
+def fill_speech_gaps(turns: list[dict], regions: list[tuple[float, float]]) -> list[dict]:
+    """Assign every VAD speech frame to the nearest diarized turn.
+
+    Window clustering can leave short holes at speaker changes; those frames
+    count as misses even when the speaker is obvious. Filling only inside VAD
+    regions recovers them without labelling silence.
+    """
+    if not turns:
+        return []
+    ordered = sorted(turns, key=lambda turn: turn["t_start_ms"])
+    result: list[dict] = []
+    for region_start, region_end in regions:
+        start = int(region_start * 1000)
+        end = int(region_end * 1000)
+        inside = [
+            turn for turn in ordered
+            if turn["t_end_ms"] > start and turn["t_start_ms"] < end
+        ]
+        if not inside:
+            continue
+        cursor = start
+        for index, turn in enumerate(inside):
+            turn_start = max(start, turn["t_start_ms"])
+            turn_end = min(end, turn["t_end_ms"])
+            if turn_start > cursor:
+                speaker = (
+                    inside[index - 1]["speaker"] if index else turn["speaker"]
+                )
+                result.append({
+                    "t_start_ms": cursor,
+                    "t_end_ms": turn_start,
+                    "speaker": speaker,
+                })
+            result.append({
+                "t_start_ms": turn_start,
+                "t_end_ms": turn_end,
+                "speaker": turn["speaker"],
+            })
+            cursor = max(cursor, turn_end)
+        if cursor < end:
+            result.append({
+                "t_start_ms": cursor,
+                "t_end_ms": end,
+                "speaker": inside[-1]["speaker"],
+            })
+    merged: list[dict] = []
+    for turn in sorted(result, key=lambda item: item["t_start_ms"]):
+        if (
+            merged
+            and merged[-1]["speaker"] == turn["speaker"]
+            and turn["t_start_ms"] <= merged[-1]["t_end_ms"] + 300
+        ):
+            merged[-1]["t_end_ms"] = max(merged[-1]["t_end_ms"], turn["t_end_ms"])
+        else:
+            merged.append(turn)
+    return merged
+    runs: list[dict] = []
+    for start, end, label in sorted(windows):
+        if runs and runs[-1]["label"] == label and start <= runs[-1]["t_end_ms"] + 300:
+            runs[-1]["t_end_ms"] = max(runs[-1]["t_end_ms"], end)
+        else:
+            runs.append({"t_start_ms": start, "t_end_ms": end, "label": label})
+    return runs
+
+
+def refine_clusters(
+    embeddings,
+    labels: list[int],
+    *,
+    min_windows: int = 2,
+    merge_distance: float = 0.30,
+) -> list[int]:
+    """Reassign tiny clusters and merge near-duplicate speaker centroids."""
+    import numpy as np
+
+    if not labels:
+        return []
+    vectors = np.asarray(embeddings, dtype="float32")
+    labels = np.asarray(labels, dtype="int32")
+    counts: dict[int, int] = {}
+    for label in labels:
+        counts[int(label)] = counts.get(int(label), 0) + 1
+    large = [label for label, count in counts.items() if count >= min_windows]
+    if not large:
+        return [int(label) for label in labels]
+    centroids = {
+        label: vectors[labels == label].mean(axis=0) for label in large
+    }
+    for label, centroid in centroids.items():
+        norm = np.linalg.norm(centroid)
+        if norm:
+            centroids[label] = centroid / norm
+    # Merge large centroids that are closer than merge_distance.
+    parent = {label: label for label in large}
+
+    def find(label):
+        while parent[label] != label:
+            parent[label] = parent[parent[label]]
+            label = parent[label]
+        return label
+
+    for i, left in enumerate(large):
+        for right in large[i + 1:]:
+            distance = 1.0 - float(np.dot(centroids[left], centroids[right]))
+            if distance <= merge_distance:
+                parent[find(right)] = find(left)
+    merged_centroids: dict[int, list[float]] = {}
+    for label in large:
+        root = find(label)
+        merged_centroids.setdefault(root, []).append(label)
+    roots = list(merged_centroids)
+    root_vectors = {}
+    for root in roots:
+        members = merged_centroids[root]
+        vector = np.mean([centroids[label] for label in members], axis=0)
+        norm = np.linalg.norm(vector)
+        root_vectors[root] = vector / norm if norm else vector
+
+    result = []
+    for index, label in enumerate(labels):
+        label = int(label)
+        if label in centroids:
+            root = find(label)
+        else:
+            distances = {
+                root: 1.0 - float(np.dot(vectors[index], vector))
+                for root, vector in root_vectors.items()
+            }
+            root = min(distances, key=distances.get)
+        result.append(root)
+    order = {root: index for index, root in enumerate(sorted(set(result)))}
+    return [order[root] for root in result]
+    runs: list[dict] = []
+    for start, end, label in sorted(windows):
+        if runs and runs[-1]["label"] == label and start <= runs[-1]["t_end_ms"] + 300:
+            runs[-1]["t_end_ms"] = max(runs[-1]["t_end_ms"], end)
+        else:
+            runs.append({"t_start_ms": start, "t_end_ms": end, "label": label})
+    return runs
+
+
+def _merge_runs(windows: list[tuple[int, int, int]]) -> list[dict]:
+    runs: list[dict] = []
+    for start, end, label in sorted(windows):
+        if runs and runs[-1]["label"] == label and start <= runs[-1]["t_end_ms"] + 300:
+            runs[-1]["t_end_ms"] = max(runs[-1]["t_end_ms"], end)
+        else:
+            runs.append({"t_start_ms": start, "t_end_ms": end, "label": label})
+    return runs
+
+
+def _smooth_labels(labels: list[int], radius: int = 1) -> list[int]:
+    if radius <= 0 or len(labels) < 3:
+        return labels
+    smoothed = []
+    for index, label in enumerate(labels):
+        window = labels[max(0, index - radius):index + radius + 1]
+        counts: dict[int, int] = {}
+        for item in window:
+            counts[item] = counts.get(item, 0) + 1
+        best = max(counts.items(), key=lambda pair: (pair[1], pair[0] == label))
+        smoothed.append(best[0])
+    return smoothed
+
+
 def windows_to_turns(
     spans: list[tuple[float, float]],
     labels: list[int],
@@ -172,26 +343,39 @@ def windows_to_turns(
         (int(start * 1000), int(end * 1000), int(label))
         for (start, end), label in zip(spans, labels)
     ]
-    windows.sort()
-    turns: list[dict] = []
-    for start, end, label in windows:
-        if turns and turns[-1]["label"] == label and start <= turns[-1]["t_end_ms"] + 300:
-            turns[-1]["t_end_ms"] = max(turns[-1]["t_end_ms"], end)
-        else:
-            turns.append({"t_start_ms": start, "t_end_ms": end, "label": label})
-    turns = [turn for turn in turns if turn["t_end_ms"] - turn["t_start_ms"] >= min_turn_ms]
+    runs = _merge_runs(windows)
+    # Reassign very short runs to the longer neighbour before naming speakers.
+    for index, run in enumerate(runs):
+        duration = run["t_end_ms"] - run["t_start_ms"]
+        if duration >= min_turn_ms or len(runs) == 1:
+            continue
+        previous = runs[index - 1] if index > 0 else None
+        following = runs[index + 1] if index + 1 < len(runs) else None
+        candidates = [item for item in (previous, following) if item]
+        if candidates:
+            run["label"] = max(
+                candidates,
+                key=lambda item: item["t_end_ms"] - item["t_start_ms"],
+            )["label"]
+    runs = _merge_runs([
+        (run["t_start_ms"], run["t_end_ms"], run["label"]) for run in runs
+    ])
+    runs = [
+        run for run in runs
+        if run["t_end_ms"] - run["t_start_ms"] >= min_turn_ms
+    ]
     order: dict[int, int] = {}
-    for turn in turns:
-        if turn["label"] not in order:
-            order[turn["label"]] = len(order)
-        turn["speaker"] = f"SPEAKER_{order[turn['label']]:02d}"
+    for run in runs:
+        if run["label"] not in order:
+            order[run["label"]] = len(order)
+        run["speaker"] = f"SPEAKER_{order[run['label']]:02d}"
     return [
         {
-            "t_start_ms": turn["t_start_ms"],
-            "t_end_ms": turn["t_end_ms"],
-            "speaker": turn["speaker"],
+            "t_start_ms": run["t_start_ms"],
+            "t_end_ms": run["t_end_ms"],
+            "speaker": run["speaker"],
         }
-        for turn in turns
+        for run in runs
     ]
 
 
@@ -200,6 +384,8 @@ def _diarize_speechbrain(
     *,
     duration_ms: int | None = None,
     threshold: float | None = None,
+    window_ms: int | None = None,
+    hop_ms: int | None = None,
 ) -> DiarizationResult:
     try:
         import numpy as np
@@ -209,8 +395,14 @@ def _diarize_speechbrain(
             "soundfile/numpy are required for open diarization"
         ) from exc
 
-    window_ms = _env_int("SVAF_DIARIZER_WINDOW_MS", DEFAULT_WINDOW_MS)
-    hop_ms = _env_int("SVAF_DIARIZER_HOP_MS", DEFAULT_HOP_MS)
+    window_ms = (
+        _env_int("SVAF_DIARIZER_WINDOW_MS", DEFAULT_WINDOW_MS)
+        if window_ms is None else int(window_ms)
+    )
+    hop_ms = (
+        _env_int("SVAF_DIARIZER_HOP_MS", DEFAULT_HOP_MS)
+        if hop_ms is None else int(hop_ms)
+    )
     threshold = (
         _env_float("SVAF_DIARIZER_THRESHOLD", DEFAULT_THRESHOLD)
         if threshold is None else float(threshold)
@@ -229,7 +421,15 @@ def _diarize_speechbrain(
         model = _load_ecapa()
         embeddings = _embed_windows(model, audio, spans, sampling_rate, window_ms)
         labels = cluster_embeddings(embeddings, threshold=threshold)
+        labels = refine_clusters(
+            embeddings, labels,
+            min_windows=_env_int("SVAF_DIARIZER_MIN_CLUSTER_WINDOWS", 2),
+            merge_distance=_env_float(
+                "SVAF_DIARIZER_MERGE_DISTANCE", 0.30
+            ),
+        )
         turns = windows_to_turns(spans, labels)
+        turns = fill_speech_gaps(turns, regions)
         speakers = len({turn["speaker"] for turn in turns})
         if duration_ms:
             for turn in turns:
@@ -280,6 +480,8 @@ def diarize_speakers(
     backend: str | None = None,
     duration_ms: int | None = None,
     threshold: float | None = None,
+    window_ms: int | None = None,
+    hop_ms: int | None = None,
 ) -> DiarizationResult:
     backend = (backend or os.environ.get("SVAF_DIARIZER", "auto")).lower()
     if backend in ("off", "none", "0", "false"):
@@ -295,7 +497,8 @@ def diarize_speakers(
                 raise
     try:
         return _diarize_speechbrain(
-            path, duration_ms=duration_ms, threshold=threshold
+            path, duration_ms=duration_ms, threshold=threshold,
+            window_ms=window_ms, hop_ms=hop_ms,
         )
     except ExtractorUnavailable:
         if backend == "speechbrain":

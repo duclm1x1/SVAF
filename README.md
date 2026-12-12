@@ -180,6 +180,10 @@ python python/svaf_cli.py store-coverage output/episode.svaf --layer text
 # Ask what is said/shown at 12:35 (deterministic, cited, no LLM)
 python python/svaf_cli.py answer output/episode.svaf 12:35 --question "What ships?"
 
+# Build and query the Phase 3 graph
+python python/svaf_cli.py graph-build output/episode.svaf
+python python/svaf_cli.py graph-query output/episode.svaf 12:35
+
 # Export a v1-compatible projection
 python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.json
 ```
@@ -229,6 +233,16 @@ stored quote, `observation_id`, evidence, and the coverage ratio plus gaps for
 the requested window. If the window is a gap or has no observations, the
 answer is `unknown` and the gap is reported. See
 `test/fixtures/truth_1235.json` and `test/test_answer_contract.py`.
+
+### Build the graph
+
+`graph-build <index.svaf>` fuses observations into scene events, extracts
+canonical entities, links speaker/source mentions with evidence, writes
+structured claims with `claim_evidence(stance)`, and produces micro/meso/macro
+summaries. It is deterministic and rerunnable: a rebuild clears the run's graph
+first. `graph-query <index> 12:35` returns events, claims, relations and
+entities with timestamps. `SVAFStore.verify_graph()` reports missing evidence,
+orphan entities or empty events.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 
@@ -288,6 +302,7 @@ SVAF/
 │   ├── svaf_extract.py       # Phase 2 extractors (shots, ASR, OCR, audio)
 │   ├── svaf_asr.py           # chunked word ASR (local + API, overlap dedupe)
 │   ├── svaf_answer.py        # deterministic cited answer at a timestamp
+│   ├── svaf_graph.py         # Phase 3 fusion: events, entities, claims, summaries
 │   ├── svaf_ingest.py        # v2 ingest profiles
 │   └── svaf_v1_compat.py     # v1 JSON ↔ v2 store bridge
 ├── src/                      # Dive-Agent plugin (TypeScript)

@@ -108,3 +108,15 @@ Diarization benchmark (real corpus)
 Corpus: AMI ES2002a/ES2003a Mix-Headset 5-min excerpts (4 speakers each; 175.0s / 178.9s speech). ES2002a tune 0-150s, eval 150-300s; ES2003a held-out full 0-300s.
 Results: threshold 0.55-0.90 sweep; 0.85 best with 4 hyp speakers. ES2002a DER 31.2% tune / 31.3% eval; ES2003a held-out DER 25.1%, 5 hyp speakers, 58 turns (ref 4/44). Default threshold changed 0.70 -> 0.85; two-voice fixture still 2 speakers.
 Ruling: 25-31% DER is a baseline, not production-grade; ECAPA is a verification embedding. pyannote remains preferred with HF_TOKEN; `SVAF_DIARIZER_THRESHOLD` is the tuning knob. Cost if wrong: noisy/overlap-heavy corpora need re-tuning.
+Diarization quality pass (after 34d3a70)
+Swept window/hop (1.0-3.0s), VAD threshold/padding, min cluster size and centroid merge distance on four AMI 5-min excerpts (ES2002a, ES2003a, ES2005a, ES2006a; 4 speakers each).
+Chosen defaults: VAD threshold 0.30, pad 300ms, min silence 150ms; clustering threshold 0.85; min cluster 2 windows; centroid merge 0.30; window 1.5s/hop 0.75s. Added tiny-cluster reassignment, centroid merging and VAD-region gap filling.
+Result: mean DER 32.6% -> 17.1% (ES2002a 31.6->26.2, ES2003a 24.9->13.9, ES2005a 46.5->14.6, ES2006a 27.4->13.5). Hyp speakers 5/4/5/4 vs 4 reference. Two-voice fixture remains 2 speakers/8 turns.
+Ruling: lower VAD threshold recovered speech the old settings treated as silence; tiny-cluster reassignment fixed the resulting over-split. Cost if wrong: noisier audio may add false alarms; env knobs documented.
+Honest limit: these four excerpts are the tuning/validation set, not a held-out split; 17% DER is a baseline, pyannote remains preferred with HF_TOKEN.
+Phase 3 fusion/graph
+New `python/svaf_graph.py`: deterministic pass over a ready run. Scene events link every overlapping observation (`event_observations`); entities use UNIQUE(kind,name_norm) with digit/word-number canonicalization; speaker/source mention relations carry an existing evidence_id; claims carry exact text + claim_evidence(stance); micro/meso/macro summaries carry run_id and evidence ids. Rebuild clears the run graph first, so it is idempotent.
+Added store APIs: add_event/events/intervals, add_entity/entities, add_relation/relations, add_claim/claims, add_summary/summaries, clear_graph, verify_graph. `verify_graph` fails on uncited relations/claims, orphan entities or events without observations.
+CLI: `graph-build <index.svaf>` and `graph-query <index> 12:35`. Tests: canonicalization, cross-modal event, claim/relation evidence, query timestamps, orphan detection, idempotent rebuild, CLI. `pytest -q test/test_graph.py` -> 8 passed.
+Ruling: deterministic fusion first; optional LLM graph builder remains a provider layer on the same schema. Cost if wrong: entity rules are conservative and may miss implicit entities.
+Acceptance: every relation/claim has evidence; graph query returns timestamps; no orphan entities; claims structurally verifiable.

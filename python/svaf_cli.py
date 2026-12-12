@@ -12,6 +12,8 @@ Usage:
   python svaf_cli.py ingest-v2 <source> [--profile fast|balanced|max] [--vision-replay FILE]
   python svaf_cli.py vision-manifest <source> [--output-dir DIR] [--frames-per-shot N]
   python svaf_cli.py answer <index> <12:35> [--window-ms 5000] [--question TEXT]
+  python svaf_cli.py graph-build <index.svaf>
+  python svaf_cli.py graph-query <index.svaf> <12:35>
   python svaf_cli.py summarize <svaf.json|source>
   python svaf_cli.py search <svaf.json|source> <query> [--type all|visual|transcript|text] [--max 10]
   python svaf_cli.py seek <svaf.json|source> <timestamp_ms>
@@ -374,6 +376,30 @@ def cmd_answer(args) -> int:
     return 0
 
 
+def cmd_graph_build(args) -> int:
+    from svaf_graph import build_graph_for_path
+
+    result = build_graph_for_path(args.index, run_id=args.run_id)
+    _emit(result, args.pretty)
+    return 0
+
+
+def cmd_graph_query(args) -> int:
+    from svaf_answer import parse_timestamp
+    from svaf_graph import query_graph
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        result = query_graph(
+            store, parse_timestamp(args.at), window_ms=args.window_ms
+        )
+    finally:
+        store.close()
+    _emit(result, args.pretty)
+    return 0
+
+
 def cmd_vision_manifest(args) -> int:
     import os
     import shutil
@@ -510,6 +536,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--window-ms", type=int, default=5000)
     sp.add_argument("--question", default=None)
     sp.set_defaults(func=cmd_answer)
+
+    sp = sub.add_parser("graph-build")
+    sp.add_argument("index")
+    sp.add_argument("--run-id", type=int, default=None)
+    sp.set_defaults(func=cmd_graph_build)
+
+    sp = sub.add_parser("graph-query")
+    sp.add_argument("index")
+    sp.add_argument("at")
+    sp.add_argument("--window-ms", type=int, default=5000)
+    sp.set_defaults(func=cmd_graph_query)
 
     return p
 

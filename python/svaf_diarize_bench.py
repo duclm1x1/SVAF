@@ -31,6 +31,8 @@ def main() -> int:
     parser.add_argument(
         "--thresholds", default="0.55,0.60,0.65,0.70,0.75,0.80"
     )
+    parser.add_argument("--window-ms", type=int, default=None)
+    parser.add_argument("--hop-ms", type=int, default=None)
     parser.add_argument("--output", default=None)
     args = parser.parse_args()
 
@@ -41,7 +43,10 @@ def main() -> int:
     for value in args.thresholds.split(","):
         threshold = float(value)
         started = time.time()
-        result = diarize_speakers(audio, duration_ms=duration, threshold=threshold)
+        result = diarize_speakers(
+            audio, duration_ms=duration, threshold=threshold,
+            window_ms=args.window_ms, hop_ms=args.hop_ms,
+        )
         elapsed = round(time.time() - started, 1)
         tune = _score(
             reference, result.turns, duration,
@@ -78,6 +83,8 @@ def main() -> int:
         "duration_ms": duration,
         "tune_range_ms": [args.tune_start, args.tune_end],
         "eval_range_ms": [args.eval_start, args.eval_end],
+        "window_ms": args.window_ms,
+        "hop_ms": args.hop_ms,
         "rows": rows,
         "best": best,
     }

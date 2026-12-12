@@ -1116,6 +1116,387 @@ class SVAFStore:
             out[name] = {"total_ms": total, "ratio": (covered / eligible) if eligible else None}
         return out
 
+    # ── Graph ───────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def canonical_name(value: str) -> str:
+        import re
+        import unicodedata
+
+        text = unicodedata.normalize("NFC", str(value)).casefold().strip()
+        text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
+        text = re.sub(r"[,;:]+", " ", text)
+        text = re.sub(r"\s+", " ", text)
+        return text.strip(" .,:;!?\"'()[]{}")
+
+    def add_event(
+        self,
+        *,
+        run_id: int,
+        t_start_ms: int,
+        t_end_ms: int,
+        kind: str,
+        summary: str | None,
+        confidence: float,
+        observation_ids: list[int],
+    ) -> int:
+        if t_start_ms < 0 or t_end_ms <= t_start_ms:
+            raise StoreError(f"invalid event time: [{t_start_ms}, {t_end_ms})")
+        if not 0.0 <= float(confidence) <= 1.0:
+            raise StoreError("confidence must be in [0, 1]")
+        with self._lock, self._conn:
+            if not self._conn.execute(
+                "SELECT 1 FROM runs WHERE id = ?", (run_id,)
+            ).fetchone():
+                raise StoreError(f"unknown run: {run_id}")
+            cursor = self._conn.execute(
+                """
+                INSERT INTO events
+                  (media_id, run_id, t_start_ms, t_end_ms, kind, summary, confidence)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (self.media_id, run_id, t_start_ms, t_end_ms, kind, summary,
+                 float(confidence)),
+            )
+            event_id = int(cursor.lastrowid)
+            for observation_id in observation_ids:
+                row = self._conn.execute(
+                    "SELECT 1 FROM observations WHERE id = ? AND media_id = ?",
+                    (observation_id, self.media_id),
+                ).fetchone()
+                if row:
+                    self._conn.execute(
+                        "INSERT OR IGNORE INTO event_observations"
+                        " (event_id, observation_id) VALUES (?, ?)",
+                        (event_id, observation_id),
+                    )
+            return event_id
+
+    def intervals(
+        self, run_id: int | None = None, *, level: int = 0, limit: int = 1000
+    ) -> list[dict]:
+        resolved = self._resolve_run_id(run_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM intervals WHERE media_id = ? AND level = ?"
+                " AND (? IS NULL OR run_id = ?)"
+                " ORDER BY start_ms, end_ms, id LIMIT ?",
+                (self.media_id, int(level), resolved, resolved,
+                 max(1, min(limit, 1000))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def events(
+        self, run_id: int | None = None, *, limit: int = 200
+    ) -> list[dict]:
+        resolved = self._resolve_run_id(run_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM events WHERE media_id = ?"
+                " AND (? IS NULL OR run_id = ?)"
+                " ORDER BY t_start_ms, id LIMIT ?",
+                (self.media_id, resolved, resolved, max(1, min(limit, 1000))),
+            ).fetchall()
+            result = []
+            for row in rows:
+                item = dict(row)
+                item["observation_ids"] = [
+                    int(link["observation_id"])
+                    for link in self._conn.execute(
+                        "SELECT observation_id FROM event_observations"
+                        " WHERE event_id = ?", (row["id"],)
+                    ).fetchall()
+                ]
+                result.append(item)
+            return result
+
+    def add_entity(
+        self, kind: str, name: str, aliases: list[str] | None = None
+    ) -> int:
+        name_norm = self.canonical_name(name)
+        if not name_norm:
+            raise StoreError("entity name is empty")
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT id FROM entities WHERE kind = ? AND name_norm = ?",
+                (kind, name_norm),
+            ).fetchone()
+            if row:
+                if aliases:
+                    current = self._conn.execute(
+                        "SELECT aliases_json FROM entities WHERE id = ?",
+                        (row["id"],),
+                    ).fetchone()
+                    values = []
+                    if current and current["aliases_json"]:
+                        values = json.loads(current["aliases_json"])
+                    values = sorted({*values, *aliases})
+                    self._conn.execute(
+                        "UPDATE entities SET aliases_json = ? WHERE id = ?",
+                        (json.dumps(values, ensure_ascii=False), row["id"]),
+                    )
+                return int(row["id"])
+            cursor = self._conn.execute(
+                "INSERT INTO entities (kind, name, name_norm, aliases_json)"
+                " VALUES (?, ?, ?, ?)",
+                (kind, name, name_norm,
+                 json.dumps(sorted(set(aliases or [])), ensure_ascii=False)),
+            )
+            return int(cursor.lastrowid)
+
+    def entities(self, *, limit: int = 500) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM entities ORDER BY kind, name_norm LIMIT ?",
+                (max(1, min(limit, 1000)),),
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["aliases"] = (
+                json.loads(item.pop("aliases_json"))
+                if item.get("aliases_json") else []
+            )
+            result.append(item)
+        return result
+
+    def add_relation(
+        self,
+        *,
+        subject_id: int,
+        predicate: str,
+        object_id: int,
+        t_start_ms: int,
+        t_end_ms: int,
+        confidence: float,
+        evidence_id: str,
+        event_id: int | None = None,
+    ) -> int:
+        if not evidence_id:
+            raise StoreError("relation requires evidence")
+        if t_start_ms < 0 or t_end_ms <= t_start_ms:
+            raise StoreError(f"invalid relation time: [{t_start_ms}, {t_end_ms})")
+        with self._lock, self._conn:
+            for entity_id in (subject_id, object_id):
+                if not self._conn.execute(
+                    "SELECT 1 FROM entities WHERE id = ?", (entity_id,)
+                ).fetchone():
+                    raise StoreError(f"unknown entity: {entity_id}")
+            if not self._conn.execute(
+                "SELECT 1 FROM evidence WHERE id = ?", (evidence_id,)
+            ).fetchone():
+                raise StoreError(f"unknown evidence: {evidence_id}")
+            if event_id is not None and not self._conn.execute(
+                "SELECT 1 FROM events WHERE id = ? AND media_id = ?",
+                (event_id, self.media_id),
+            ).fetchone():
+                raise StoreError(f"unknown event: {event_id}")
+            cursor = self._conn.execute(
+                """
+                INSERT INTO relations
+                  (subject_id, predicate, object_id, event_id, t_start_ms,
+                   t_end_ms, confidence, evidence_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (subject_id, predicate, object_id, event_id, t_start_ms,
+                 t_end_ms, float(confidence), evidence_id),
+            )
+            return int(cursor.lastrowid)
+
+    def relations(
+        self, *, event_id: int | None = None, limit: int = 500
+    ) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM relations WHERE (? IS NULL OR event_id = ?)"
+                " ORDER BY t_start_ms, id LIMIT ?",
+                (event_id, event_id, max(1, min(limit, 1000))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_claim(
+        self,
+        *,
+        text: str,
+        t_start_ms: int,
+        t_end_ms: int,
+        confidence: float,
+        confidence_kind: str,
+        evidence: list[tuple[str, str]],
+        run_id: int | None = None,
+        subject_id: int | None = None,
+        predicate: str | None = None,
+        object_id: int | None = None,
+        polarity: str = "positive",
+    ) -> int:
+        if not str(text).strip():
+            raise StoreError("claim text is empty")
+        if not evidence:
+            raise StoreError("claim requires evidence")
+        if confidence_kind not in CONFIDENCE_KINDS:
+            raise StoreError(f"invalid confidence_kind: {confidence_kind}")
+        with self._lock, self._conn:
+            for evidence_id, _stance in evidence:
+                if not self._conn.execute(
+                    "SELECT 1 FROM evidence WHERE id = ?", (evidence_id,)
+                ).fetchone():
+                    raise StoreError(f"unknown evidence: {evidence_id}")
+            cursor = self._conn.execute(
+                """
+                INSERT INTO claims
+                  (media_id, run_id, text, subject_id, predicate, object_id,
+                   polarity, t_start_ms, t_end_ms, confidence, confidence_kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (self.media_id, run_id, text, subject_id, predicate, object_id,
+                 polarity, t_start_ms, t_end_ms, float(confidence),
+                 confidence_kind),
+            )
+            claim_id = int(cursor.lastrowid)
+            for evidence_id, stance in evidence:
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO claim_evidence"
+                    " (claim_id, evidence_id, stance) VALUES (?, ?, ?)",
+                    (claim_id, evidence_id, stance),
+                )
+            return claim_id
+
+    def claims(
+        self, run_id: int | None = None, *, limit: int = 500
+    ) -> list[dict]:
+        resolved = self._resolve_run_id(run_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM claims WHERE media_id = ?"
+                " AND (? IS NULL OR run_id = ?)"
+                " ORDER BY t_start_ms, id LIMIT ?",
+                (self.media_id, resolved, resolved, max(1, min(limit, 1000))),
+            ).fetchall()
+            result = []
+            for row in rows:
+                item = dict(row)
+                item["evidence"] = [
+                    {"evidence_id": link["evidence_id"], "stance": link["stance"]}
+                    for link in self._conn.execute(
+                        "SELECT evidence_id, stance FROM claim_evidence"
+                        " WHERE claim_id = ?", (row["id"],)
+                    ).fetchall()
+                ]
+                result.append(item)
+            return result
+
+    def add_summary(
+        self,
+        *,
+        level: str,
+        t_start_ms: int,
+        t_end_ms: int,
+        text: str,
+        source: str,
+        run_id: int | None = None,
+        evidence: list[str] | None = None,
+    ) -> int:
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                """
+                INSERT INTO summaries
+                  (media_id, run_id, level, t_start_ms, t_end_ms, text, source,
+                   evidence_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (self.media_id, run_id, level, t_start_ms, t_end_ms, text,
+                 source, json.dumps(evidence or [], ensure_ascii=False),
+                 _utc_now()),
+            )
+            return int(cursor.lastrowid)
+
+    def summaries(
+        self, level: str | None = None, *, limit: int = 200
+    ) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM summaries WHERE media_id = ?"
+                " AND (? IS NULL OR level = ?)"
+                " ORDER BY t_start_ms, id LIMIT ?",
+                (self.media_id, level, level, max(1, min(limit, 1000))),
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["evidence"] = json.loads(item.pop("evidence_json") or "[]")
+            result.append(item)
+        return result
+
+    def clear_graph(self, run_id: int) -> None:
+        with self._lock, self._conn:
+            event_ids = [
+                int(row["id"]) for row in self._conn.execute(
+                    "SELECT id FROM events WHERE media_id = ? AND run_id = ?",
+                    (self.media_id, run_id),
+                ).fetchall()
+            ]
+            claim_ids = [
+                int(row["id"]) for row in self._conn.execute(
+                    "SELECT id FROM claims WHERE media_id = ? AND run_id = ?",
+                    (self.media_id, run_id),
+                ).fetchall()
+            ]
+            for claim_id in claim_ids:
+                self._conn.execute(
+                    "DELETE FROM claim_evidence WHERE claim_id = ?", (claim_id,)
+                )
+            self._conn.execute(
+                "DELETE FROM claims WHERE media_id = ? AND run_id = ?",
+                (self.media_id, run_id),
+            )
+            for event_id in event_ids:
+                self._conn.execute(
+                    "DELETE FROM relations WHERE event_id = ?", (event_id,)
+                )
+                self._conn.execute(
+                    "DELETE FROM event_observations WHERE event_id = ?",
+                    (event_id,),
+                )
+            self._conn.execute(
+                "DELETE FROM events WHERE media_id = ? AND run_id = ?",
+                (self.media_id, run_id),
+            )
+            self._conn.execute(
+                "DELETE FROM summaries WHERE media_id = ? AND run_id = ?",
+                (self.media_id, run_id),
+            )
+
+    def verify_graph(self) -> dict:
+        issues: list[str] = []
+        with self._lock:
+            for row in self._conn.execute(
+                "SELECT id FROM relations WHERE evidence_id IS NULL OR evidence_id = ''"
+            ).fetchall():
+                issues.append(f"relation {row['id']} has no evidence")
+            for row in self._conn.execute(
+                "SELECT c.id FROM claims c LEFT JOIN claim_evidence ce"
+                " ON ce.claim_id = c.id WHERE ce.claim_id IS NULL"
+            ).fetchall():
+                issues.append(f"claim {row['id']} has no evidence")
+            used = {
+                int(row["id"])
+                for row in self._conn.execute(
+                    "SELECT subject_id AS id FROM relations"
+                    " UNION SELECT object_id FROM relations"
+                    " UNION SELECT subject_id FROM claims WHERE subject_id IS NOT NULL"
+                    " UNION SELECT object_id FROM claims WHERE object_id IS NOT NULL"
+                ).fetchall()
+            }
+            for row in self._conn.execute("SELECT id FROM entities").fetchall():
+                if int(row["id"]) not in used:
+                    issues.append(f"entity {row['id']} is orphaned")
+            for row in self._conn.execute(
+                "SELECT e.id FROM events e LEFT JOIN event_observations eo"
+                " ON eo.event_id = e.id WHERE eo.event_id IS NULL"
+            ).fetchall():
+                issues.append(f"event {row['id']} has no observations")
+        return {"ok": not issues, "issues": issues}
+
     def counts(self) -> dict:
         with self._lock:
             def count(table: str) -> int:
