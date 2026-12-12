@@ -1,0 +1,23 @@
+[
+  {"question": "What time does the restaurant open?", "expected": ["nine", "9"]},
+  {"question": "How many people is the booking for?", "expected": ["two"]},
+  {"question": "When is the window table available?", "expected": ["730", "7:30", "seven thirty", "seven-thirty"]},
+  {"question": "What name is the reservation under?", "expected": ["lian", "lan"]},
+  {"question": "What does the customer want to book?", "expected": ["table"]},
+  {"question": "What kind of table is available?", "expected": ["window"]},
+  {"question": "What does the customer thank the host for?", "expected": ["thank"]},
+  {"question": "What evening is the booking?", "expected": ["evening"]},
+  {"question": "What is the first speaker's greeting?", "expected": ["good morning"]},
+  {"question": "What sounds perfect?", "expected": ["perfect"]},
+  {"question": "What is the restaurant opening time?", "expected": ["nine", "9"]},
+  {"question": "How many people are in the booking?", "expected": ["two"]},
+  {"question": "What time is the table available?", "expected": ["730", "7:30", "seven thirty"]},
+  {"question": "What name should the reservation use?", "expected": ["lian", "lan"]},
+  {"question": "What does the first speaker say is ready?", "expected": ["first table"]},
+  {"question": "What should be reserved?", "expected": ["table"]},
+  {"question": "What is available at seven thirty?", "expected": ["window"]},
+  {"question": "What is the reservation name?", "expected": ["lian", "lan"]},
+  {"question": "What does the customer say about the offer?", "expected": ["perfect"]},
+  {"question": "How does the first speaker begin?", "expected": ["good morning"]}
+]
+

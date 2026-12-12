@@ -63,19 +63,20 @@ These three meetings were **not** used to choose the VAD/cluster settings:
 | ES2008a | 13.7% | 5 | 45 |
 | ES2009a | 9.8% | 4 | 42 |
 | ES2010a | 15.6% | 5 | 51 |
-| **Mean** | **13.0%** | — | — |
+| ES2012a | 19.1% | 5 | 69 |
+| **Mean** | **14.6%** | — | — |
 
-That is a real held-out result for the open backend. The tuning-set mean was
-17.1%, so the settings generalize across these AMI meetings rather than only
-fitting the four used for tuning.
+That is a real held-out result for the open backend (four untouched meetings).
+The tuning-set mean was 17.1%, so the settings generalize across these AMI
+meetings rather than only fitting the four used for tuning.
 
 pyannote was not run: this machine has no `HF_TOKEN` and pyannote is not
 installed. It remains the preferred backend when credentials are available.
 
 ## Read this honestly
 
-- The first four 5-minute excerpts are the tuning set; ES2008a/ES2009a/ES2010a
-  are the untouched held-out split reported above.
+- The first four 5-minute excerpts are the tuning set; ES2008a/ES2009a/
+  ES2010a/ES2012a are the untouched held-out split reported above.
 - 13–17% DER is a usable baseline, not production-grade. ECAPA is a
   speaker-verification embedding; overlapping/far-field speech is its weak case.
 - pyannote remains preferred when `HF_TOKEN` is available.

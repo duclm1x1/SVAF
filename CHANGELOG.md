@@ -112,9 +112,9 @@ fusion graph, cited query/verify and MCP tools.
   collar/overlap handling and threshold sweeps. Four AMI 5-minute excerpts
   improved from **32.6% mean DER to 17.1%** (ES2002a 26.2%, ES2003a 13.9%,
   ES2005a 14.6%, ES2006a 13.5%) after VAD tuning, tiny-cluster reassignment
-  and centroid merging. Untouched held-out split: **13.0% mean DER**
-  (ES2008a 13.7%, ES2009a 9.8%, ES2010a 15.6%). Baseline, pyannote remains
-  preferred. See `docs/DIARIZATION-BENCHMARK.md`.
+  and centroid merging. Untouched held-out split: **14.6% mean DER**
+  (ES2008a 13.7%, ES2009a 9.8%, ES2010a 15.6%, ES2012a 19.1%). Baseline,
+  pyannote remains preferred. See `docs/DIARIZATION-BENCHMARK.md`.
 - Added open speaker diarization (`svaf_diarize.py`): pyannote when `HF_TOKEN`
   is set, otherwise SpeechBrain ECAPA embeddings + VAD windows + agglomerative
   clustering. `max` now persists speaker turns as observations with evidence,

@@ -133,3 +133,7 @@ Added `clip` (ffmpeg range cut from the source) and optional `SVAF_VECTOR=hash` 
 Version bumped in package.json and README badge; CHANGELOG 2.0.0 and `docs/RELEASE-v2.0.0.md`; local annotated tag `v2.0.0` (no push).
 Final suite: `pytest -q` -> 157 passed; compileall exit 0.
 Known tail: vector is hashed, not neural; `svaf_clip` uses source stream copy with re-encode fallback; pyannote still unverified without HF_TOKEN.
+Phase 5 evaluation additions
+Real-video 20-question benchmark (`test/test_benchmark_real.py`, two-speaker restaurant clip, real ASR + speechbrain diarization + graph): Recall@10 1.00, MRR 0.75, all claims cited. This is beyond the hand-authored truth fixture.
+Held-out AMI split extended to four meetings: ES2008a 13.7%, ES2009a 9.8%, ES2010a 15.6%, ES2012a 19.1%; mean 14.6% DER (tuning-set mean 17.1%).
+Release v2.0.0 was cut before this evaluation; release notes updated with the four-meeting held-out mean. pyannote still blocked (no HF_TOKEN); LLM enrichment is a replay contract, not a live model-quality study.

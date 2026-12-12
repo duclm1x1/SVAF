@@ -12,7 +12,8 @@ Released locally on 2026-12-12. No remote push was performed.
 - **Agent vision**: the AI agent reads frames and submits a replay; no second
   vision key. MCP tools expose the loop.
 - **Diarization**: open SpeechBrain backend without a token. Four-meeting
-  tuning set 17.1% mean DER; untouched AMI split **13.0% mean DER**.
+  tuning set 17.1% mean DER; untouched AMI split **14.6% mean DER**
+  (ES2008a 13.7%, ES2009a 9.8%, ES2010a 15.6%, ES2012a 19.1%).
   pyannote remains optional with `HF_TOKEN`.
 - **Fusion graph**: events, canonical entities, evidence-backed relations,
   structured claims and micro/meso/macro summaries.
@@ -24,7 +25,7 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Verification
 
-- `pytest -q` → 157 passed (see final run)
+- `pytest -q` → 158 passed (see final run)
 - `compileall` → exit 0
 - Local tag: `v2.0.0`
 
