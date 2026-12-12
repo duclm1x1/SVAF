@@ -44,6 +44,19 @@
   `agent-replay`, speaker `skipped` (pyannote absent), projection 10 scenes.
 - Added `SVAFStore.add_coverage_segments` for one-transaction bulk coverage
   writes; the 10k-segment scale test now uses it instead of 10k commits.
+- Added agent/LLM graph enrichment (`graph-enrich-manifest` →
+  `graph-enrich-apply`): an agent can submit extra entities/relations/claims,
+  each tied to an observation whose existing evidence is reused; uncited items
+  are rejected.
+- Added Phase 4 retrieval/query/verify (`python/svaf_query.py`): persistent
+  FTS5 index over observations/claims/events/summaries, cited query planner,
+  cached `zoom`, `verify_claim`, and chapters. CLI `query`/`zoom`/`verify`/
+  `chapters`; MCP `svaf_query_video`, `svaf_zoom_video`, `svaf_verify_video`
+  (12 tools). 20-question truth benchmark: **Recall@10 1.0 / MRR 0.85**, zero
+  uncited claims, gaps return `unknown`.
+- Held-out diarization study: untouched AMI **13.0% mean DER** (ES2008a 13.7%,
+  ES2009a 9.8%, ES2010a 15.6%) with the open SpeechBrain backend. pyannote
+  remains unavailable without `HF_TOKEN`.
 - Added Phase 3 fusion/graph (`python/svaf_graph.py`): scene events linked to
   cross-modal observations, canonical entities (`2,000`/`2000`/`two thousand`),
   speaker/source mention relations with evidence, structured claims with
@@ -59,8 +72,9 @@
   collar/overlap handling and threshold sweeps. Four AMI 5-minute excerpts
   improved from **32.6% mean DER to 17.1%** (ES2002a 26.2%, ES2003a 13.9%,
   ES2005a 14.6%, ES2006a 13.5%) after VAD tuning, tiny-cluster reassignment
-  and centroid merging (baseline, pyannote remains preferred). See
-  `docs/DIARIZATION-BENCHMARK.md`.
+  and centroid merging. Untouched held-out split: **13.0% mean DER**
+  (ES2008a 13.7%, ES2009a 9.8%, ES2010a 15.6%). Baseline, pyannote remains
+  preferred. See `docs/DIARIZATION-BENCHMARK.md`.
 - Added open speaker diarization (`svaf_diarize.py`): pyannote when `HF_TOKEN`
   is set, otherwise SpeechBrain ECAPA embeddings + VAD windows + agglomerative
   clustering. `max` now persists speaker turns as observations with evidence,

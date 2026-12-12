@@ -282,6 +282,7 @@ def build_graph(
         source="heuristic-fusion", run_id=resolved,
         evidence=[evidence for item in micro for evidence in item["evidence"]][:50],
     )
+    store.index_search(resolved)
     return {
         "run_id": resolved,
         "events": events,

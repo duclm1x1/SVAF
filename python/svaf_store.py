@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import unicodedata
@@ -1115,6 +1116,146 @@ class SVAFStore:
                     covered += min(length, int(span.get("sampled_ms") or 0)) * 0.9
             out[name] = {"total_ms": total, "ratio": (covered / eligible) if eligible else None}
         return out
+
+    # ── Search ──────────────────────────────────────────────────────────────
+
+    def _ensure_search_table(self) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+                  text, kind UNINDEXED, ref_id UNINDEXED, run_id UNINDEXED,
+                  t_start_ms UNINDEXED, t_end_ms UNINDEXED,
+                  tokenize='unicode61 remove_diacritics 2'
+                )
+                """
+            )
+
+    def index_search(self, run_id: int | None = None) -> int:
+        resolved = self._resolve_run_id(run_id)
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+                  text, kind UNINDEXED, ref_id UNINDEXED, run_id UNINDEXED,
+                  t_start_ms UNINDEXED, t_end_ms UNINDEXED,
+                  tokenize='unicode61 remove_diacritics 2'
+                )
+                """
+            )
+            self._conn.execute(
+                "DELETE FROM search_fts WHERE run_id = ?", (str(resolved),)
+            )
+            rows = []
+            for row in self._conn.execute(
+                "SELECT * FROM observations WHERE media_id = ?"
+                " AND (? IS NULL OR run_id = ?) AND status != 'retracted'",
+                (self.media_id, resolved, resolved),
+            ).fetchall():
+                payload = json.loads(row["payload_json"])
+                text = " ".join(str(value) for value in (
+                    payload.get("text"),
+                    payload.get("description"),
+                    " ".join(payload.get("onscreen_text") or []),
+                ) if value)
+                if text.strip():
+                    rows.append((
+                        text, "observation", str(row["id"]), str(resolved),
+                        row["t_start_ms"], row["t_end_ms"],
+                    ))
+            for row in self._conn.execute(
+                "SELECT id, text, t_start_ms, t_end_ms FROM claims"
+                " WHERE media_id = ? AND (? IS NULL OR run_id = ?)",
+                (self.media_id, resolved, resolved),
+            ).fetchall():
+                rows.append((
+                    row["text"], "claim", str(row["id"]), str(resolved),
+                    row["t_start_ms"], row["t_end_ms"],
+                ))
+            for row in self._conn.execute(
+                "SELECT id, summary, t_start_ms, t_end_ms FROM events"
+                " WHERE media_id = ? AND (? IS NULL OR run_id = ?)"
+                " AND summary IS NOT NULL",
+                (self.media_id, resolved, resolved),
+            ).fetchall():
+                rows.append((
+                    row["summary"], "event", str(row["id"]), str(resolved),
+                    row["t_start_ms"], row["t_end_ms"],
+                ))
+            for row in self._conn.execute(
+                "SELECT id, text, t_start_ms, t_end_ms FROM summaries"
+                " WHERE media_id = ? AND (? IS NULL OR run_id = ?)",
+                (self.media_id, resolved, resolved),
+            ).fetchall():
+                rows.append((
+                    row["text"], "summary", str(row["id"]), str(resolved),
+                    row["t_start_ms"], row["t_end_ms"],
+                ))
+            self._conn.executemany(
+                "INSERT INTO search_fts"
+                " (text, kind, ref_id, run_id, t_start_ms, t_end_ms)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+            self._conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES"
+                " ('search_index_run_id', ?)",
+                (str(resolved),),
+            )
+            return len(rows)
+
+    def search(self, query: str, *, limit: int = 10) -> list[dict]:
+        terms = " ".join(re.findall(r"[^\W_]+", str(query), re.UNICODE))
+        if not terms:
+            return []
+        self._ensure_search_table()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT text, kind, ref_id, t_start_ms, t_end_ms,
+                       bm25(search_fts) AS rank
+                FROM search_fts WHERE search_fts MATCH ?
+                ORDER BY rank LIMIT ?
+                """,
+                (terms, max(1, min(limit, 100))),
+            ).fetchall()
+        return [
+            {
+                "text": row["text"],
+                "kind": row["kind"],
+                "ref_id": int(row["ref_id"]),
+                "t_start_ms": int(row["t_start_ms"]),
+                "t_end_ms": int(row["t_end_ms"]),
+                "score": -float(row["rank"]),
+            }
+            for row in rows
+        ]
+
+    def observation(self, observation_id: int) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM observations WHERE id = ? AND media_id = ?",
+                (observation_id, self.media_id),
+            ).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        item["payload"] = json.loads(item.pop("payload_json"))
+        return item
+
+    def evidence(self, evidence_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM evidence WHERE id = ?", (evidence_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        if item.get("bbox_json"):
+            item["bbox"] = json.loads(item["bbox_json"])
+        if item.get("params_json"):
+            item["params"] = json.loads(item["params_json"])
+        return item
 
     # ── Graph ───────────────────────────────────────────────────────────────
 

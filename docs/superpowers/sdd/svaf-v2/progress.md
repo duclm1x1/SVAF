@@ -120,3 +120,11 @@ Added store APIs: add_event/events/intervals, add_entity/entities, add_relation/
 CLI: `graph-build <index.svaf>` and `graph-query <index> 12:35`. Tests: canonicalization, cross-modal event, claim/relation evidence, query timestamps, orphan detection, idempotent rebuild, CLI. `pytest -q test/test_graph.py` -> 8 passed.
 Ruling: deterministic fusion first; optional LLM graph builder remains a provider layer on the same schema. Cost if wrong: entity rules are conservative and may miss implicit entities.
 Acceptance: every relation/claim has evidence; graph query returns timestamps; no orphan entities; claims structurally verifiable.
+Held-out diarization split (untouched)
+ES2008a 13.7% DER (5 hyp speakers), ES2009a 9.8% (4), ES2010a 15.6% (5); mean 13.0%. Tuning-set mean 17.1%. Confirms the VAD/cluster defaults generalize. pyannote still not run: no HF_TOKEN, package absent.
+Phase 4 query/verify
+Added `python/svaf_query.py`: FTS5 index over observations/claims/events/summaries, hybrid retrieval, cited query planner, `zoom` with persistent cache, `verify_claim`, chapters. Store adds `index_search`, `search`, `observation`, `evidence`; graph build reindexes. CLI `query`, `zoom`, `verify`, `chapters`; MCP `svaf_query_video`, `svaf_zoom_video`, `svaf_verify_video` (tool count 12).
+20-question truth benchmark: Recall@10 1.0, MRR 0.85, every claim cited, gap questions return unknown. `pytest -q test/test_query.py` -> 6 passed.
+Ruling: lexical FTS5 is the no-key provider; optional vector search/LLM provider remains later. Cost if wrong: paraphrase queries rely on token overlap.
+Ruling: MCP query tools require a v2 `.svaf` store (not `.svaf.json`); v1 remains queryable through the existing v1 tools.
+Agent/LLM graph enrichment: `graph-enrich-manifest` exposes observations + evidence; `graph-enrich-apply` accepts entities/relations/claims, requires an observation_id for each relation/claim and reuses its evidence id. Uncited items are dropped; `verify_graph` remains green. Test: test_agent_enrichment_requires_evidence.

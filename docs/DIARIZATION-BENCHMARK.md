@@ -54,11 +54,29 @@ marked as silence (previously hurting miss rate and, on two meetings, collapsing
 to two speakers). Tiny-cluster reassignment and centroid merging fixed the
 resulting over-splitting.
 
+## Held-out AMI split (untouched)
+
+These three meetings were **not** used to choose the VAD/cluster settings:
+
+| Meeting | DER | Hyp speakers | Turns |
+|---|---:|---:|---:|
+| ES2008a | 13.7% | 5 | 45 |
+| ES2009a | 9.8% | 4 | 42 |
+| ES2010a | 15.6% | 5 | 51 |
+| **Mean** | **13.0%** | — | — |
+
+That is a real held-out result for the open backend. The tuning-set mean was
+17.1%, so the settings generalize across these AMI meetings rather than only
+fitting the four used for tuning.
+
+pyannote was not run: this machine has no `HF_TOKEN` and pyannote is not
+installed. It remains the preferred backend when credentials are available.
+
 ## Read this honestly
 
-- These four 5-minute excerpts are the tuning and validation set; this is not a
-  fully held-out benchmark. The next step is a larger AMI split.
-- 17% DER is a usable baseline, not production-grade. ECAPA is a
+- The first four 5-minute excerpts are the tuning set; ES2008a/ES2009a/ES2010a
+  are the untouched held-out split reported above.
+- 13–17% DER is a usable baseline, not production-grade. ECAPA is a
   speaker-verification embedding; overlapping/far-field speech is its weak case.
 - pyannote remains preferred when `HF_TOKEN` is available.
 - The clean two-voice fixture still returns 2 speakers / 8 turns / coverage 1.0.

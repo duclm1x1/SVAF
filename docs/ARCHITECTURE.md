@@ -75,7 +75,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_reader.py` | Query interface: `seek`, `search`, `summarize`, `to_prompt` |
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
-| `python/svaf_mcp_server.py` | MCP server exposing 9 tools (MCP SDK 2.x) |
+| `python/svaf_mcp_server.py` | MCP server exposing 12 tools (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
 | `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |
@@ -84,6 +84,8 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_agent_vision.py` | Agent vision manifest/replay contract |
 | `python/svaf_answer.py` | Deterministic cited answer at a timestamp |
 | `python/svaf_graph.py` | Phase 3 fusion: events, entities, relations, claims, summaries |
+| `python/svaf_graph_enrich.py` | Agent/LLM graph-enrichment replay contract |
+| `python/svaf_query.py` | FTS5 retrieval, cited query planner, zoom cache, verify |
 | `python/svaf_der.py` | Frame-based diarization error rate |
 | `python/svaf_ingest.py` | v2 ingest profiles (`fast`/`balanced`/`max`) writing a `.svaf` index |
 
@@ -170,6 +172,20 @@ A rebuild clears the run's events/relations/claims/summaries first. No LLM is
 involved; `verify_graph()` fails on uncited relations/claims, orphan entities
 or events without observations. The optional LLM-assisted builder is a later
 provider on top of the same schema.
+
+### Phase 4 retrieval and verify
+
+`svaf_query.py` builds a persistent FTS5 index over observations, claims,
+events and summaries. `query` combines lexical hits with the extractive
+`answer_at` path, filters to an optional timestamp window, and emits only
+claims with evidence citations. `zoom` caches raw windows in `zoom_cache`;
+`verify_claim` checks citation rows and time overlap and returns `unknown` when
+evidence is absent. CLI `query`/`zoom`/`verify`/`chapters` and MCP
+`svaf_query_video`/`svaf_zoom_video`/`svaf_verify_video` expose the same.
+
+The 20-question truth benchmark reports Recall@10 1.0, MRR 0.85 and zero
+uncited claims; gap questions return `unknown`. Lexical FTS5 is the no-key
+provider; vector/hybrid providers remain a later layer.
 
 ## Token economics
 

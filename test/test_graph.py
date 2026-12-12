@@ -151,3 +151,40 @@ def test_graph_rebuild_is_idempotent(tmp_path):
     assert len(store.events()) == 1
     assert second["verification"]["ok"] is True
     store.close()
+
+
+def test_agent_enrichment_requires_evidence(tmp_path):
+    from svaf_graph_enrich import apply_enrichment, build_enrichment_manifest
+
+    store = _store(tmp_path)
+    build_graph(store)
+    manifest = build_enrichment_manifest(store)
+    observation_id = manifest["observations"][0]["observation_id"]
+    event_id = store.events()[0]["id"]
+
+    result = apply_enrichment(store, {
+        "entities": [{"kind": "name", "name": "Ignored Orphan"}],
+        "relations": [{
+            "subject": {"kind": "person", "name": "SPEAKER_00"},
+            "predicate": "mentions",
+            "object": {"kind": "name", "name": "Launch Plan"},
+            "observation_id": observation_id,
+            "event_id": event_id,
+        }],
+        "claims": [{
+            "text": "Agent claim: the prototype ships on Friday.",
+            "t_start_ms": 755000,
+            "t_end_ms": 756000,
+            "observation_id": observation_id,
+            "subject": {"kind": "person", "name": "SPEAKER_00"},
+            "predicate": "said",
+            "object": {"kind": "name", "name": "prototype"},
+        }],
+    })
+
+    assert result["relations_added"] == 1
+    assert result["claims_added"] == 1
+    assert result["verification"]["ok"] is True
+    assert all(claim["evidence"] for claim in store.claims())
+    assert all(relation["evidence_id"] for relation in store.relations())
+    store.close()

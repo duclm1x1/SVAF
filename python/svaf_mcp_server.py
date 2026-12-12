@@ -433,6 +433,119 @@ async def svaf_ingest_agent_vision(
 
 
 @mcp.tool(
+    name="svaf_query_video",
+    annotations=ToolAnnotations(
+        title="Query SVAF Video",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_query_video(
+    svaf_path: Annotated[
+        str,
+        Field(min_length=1, description="Path to a v2 .svaf index."),
+    ],
+    question: Annotated[
+        str,
+        Field(min_length=1, description="Natural-language question."),
+    ],
+    at: Annotated[
+        Optional[str],
+        Field(description="Optional timestamp: 12:35, 00:12:35.250 or ms."),
+    ] = None,
+    window_ms: Annotated[int, Field(ge=0, le=600000)] = 5000,
+    top_k: Annotated[int, Field(ge=1, le=50)] = 10,
+) -> str:
+    """Hybrid search + cited extractive claims from a v2 store."""
+    from svaf_query import query
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(svaf_path)
+    try:
+        result = query(
+            store, question, at=at, window_ms=window_ms, top_k=top_k
+        )
+    finally:
+        store.close()
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_zoom_video",
+    annotations=ToolAnnotations(
+        title="Zoom SVAF Timestamp",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_zoom_video(
+    svaf_path: Annotated[str, Field(min_length=1)],
+    at: Annotated[str, Field(description="Timestamp: 12:35 or milliseconds.")],
+    window_ms: Annotated[int, Field(ge=0, le=600000)] = 5000,
+    layers: Annotated[
+        Optional[str],
+        Field(description="Comma-separated modalities, e.g. speech,text,visual."),
+    ] = None,
+    max_items: Annotated[int, Field(ge=1, le=200)] = 50,
+) -> str:
+    """Return observations, claims and coverage around one timestamp."""
+    from svaf_query import zoom
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(svaf_path)
+    try:
+        result = zoom(
+            store, at, window_ms=window_ms,
+            layers=layers.split(",") if layers else None,
+            max_items=max_items,
+        )
+    finally:
+        store.close()
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_verify_video",
+    annotations=ToolAnnotations(
+        title="Verify SVAF Claims",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_verify_video(
+    svaf_path: Annotated[str, Field(min_length=1)],
+    at: Annotated[str, Field(description="Timestamp: 12:35 or milliseconds.")],
+    window_ms: Annotated[int, Field(ge=0, le=600000)] = 5000,
+) -> str:
+    """Answer at a timestamp, then verify every claim's evidence."""
+    from svaf_answer import answer_at
+    from svaf_query import verify_claim
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(svaf_path)
+    try:
+        answer = answer_at(store.db_path, at, window_ms=window_ms)
+        checks = [
+            {"claim": claim, "verification": verify_claim(store, claim)}
+            for claim in answer["claims"]
+        ]
+    finally:
+        store.close()
+    return json.dumps({
+        "status": answer["status"],
+        "at_ms": answer["at_ms"],
+        "checks": checks,
+        "coverage": answer["coverage"],
+    }, ensure_ascii=False)
+
+
+@mcp.tool(
     name="svaf_summarize_video",
     annotations=ToolAnnotations(
         title="Summarize SVAF Video",

@@ -147,7 +147,7 @@ python python/svaf_mcp_server.py --http --port 9000
 
 Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-Nine tools are exposed with flat arguments — see [docs/MCP.md](docs/MCP.md).
+Twelve tools are exposed with flat arguments — see [docs/MCP.md](docs/MCP.md).
 
 ### v2 full-context index (preview)
 
@@ -183,6 +183,12 @@ python python/svaf_cli.py answer output/episode.svaf 12:35 --question "What ship
 # Build and query the Phase 3 graph
 python python/svaf_cli.py graph-build output/episode.svaf
 python python/svaf_cli.py graph-query output/episode.svaf 12:35
+
+# Phase 4 retrieval, zoom and verification
+python python/svaf_cli.py query output/episode.svaf "What ships?" --at 12:35
+python python/svaf_cli.py zoom output/episode.svaf 12:35 --layers speech,text
+python python/svaf_cli.py verify output/episode.svaf 12:35
+python python/svaf_cli.py chapters output/episode.svaf
 
 # Export a v1-compatible projection
 python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.json
@@ -244,6 +250,21 @@ first. `graph-query <index> 12:35` returns events, claims, relations and
 entities with timestamps. `SVAFStore.verify_graph()` reports missing evidence,
 orphan entities or empty events.
 
+Agent/LLM enrichment uses a replay contract: `graph-enrich-manifest <index>`
+returns observations and evidence; an agent submits entities/relations/claims
+to `graph-enrich-apply <index> payload.json`. Every accepted relation/claim
+must name an observation, and SVAF uses its existing evidence id; uncited items
+are rejected.
+
+### Retrieval and verification
+
+`query <index> "question" [--at 12:35]` indexes observations, claims, events and
+summaries in FTS5, returns `retrieved[]` with scores and citations, and builds
+only cited extractive claims. `zoom` returns the raw window with coverage and a
+persistent cache; `verify` checks each claim's evidence and returns
+`unknown` when citations are missing. The 20-question truth benchmark scores
+**Recall@10 1.0 / MRR 0.85** with zero uncited claims.
+
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 
 - `svaf://{index_id}/manifest`
@@ -297,11 +318,12 @@ SVAF/
 │   ├── svaf_reader.py        # query interface
 │   ├── online_reader.py      # URL detection + yt-dlp + ffprobe
 │   ├── svaf_cli.py           # unified JSON CLI (used by the Dive tools)
-│   ├── svaf_mcp_server.py    # MCP server (9 tools, stdio + streamable HTTP)
+│   ├── svaf_mcp_server.py    # MCP server (12 tools, stdio + streamable HTTP)
 │   ├── svaf_store.py         # v2 SQLite index (runs, coverage, evidence)
 │   ├── svaf_extract.py       # Phase 2 extractors (shots, ASR, OCR, audio)
 │   ├── svaf_asr.py           # chunked word ASR (local + API, overlap dedupe)
 │   ├── svaf_answer.py        # deterministic cited answer at a timestamp
+│   ├── svaf_query.py         # FTS5 retrieval, cited query, zoom, verify
 │   ├── svaf_graph.py         # Phase 3 fusion: events, entities, claims, summaries
 │   ├── svaf_ingest.py        # v2 ingest profiles
 │   └── svaf_v1_compat.py     # v1 JSON ↔ v2 store bridge

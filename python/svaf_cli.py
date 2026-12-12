@@ -14,6 +14,11 @@ Usage:
   python svaf_cli.py answer <index> <12:35> [--window-ms 5000] [--question TEXT]
   python svaf_cli.py graph-build <index.svaf>
   python svaf_cli.py graph-query <index.svaf> <12:35>
+  python svaf_cli.py graph-enrich-manifest <index.svaf>
+  python svaf_cli.py query <index.svaf> "what ships?" [--at 12:35]
+  python svaf_cli.py zoom <index.svaf> 12:35 [--layers speech,text]
+  python svaf_cli.py verify <index.svaf> 12:35
+  python svaf_cli.py chapters <index.svaf>
   python svaf_cli.py summarize <svaf.json|source>
   python svaf_cli.py search <svaf.json|source> <query> [--type all|visual|transcript|text] [--max 10]
   python svaf_cli.py seek <svaf.json|source> <timestamp_ms>
@@ -376,6 +381,89 @@ def cmd_answer(args) -> int:
     return 0
 
 
+def cmd_query(args) -> int:
+    from svaf_query import query_path
+
+    result = query_path(
+        args.index, args.question, at=args.at,
+        window_ms=args.window_ms, top_k=args.top_k,
+    )
+    _emit(result, args.pretty)
+    return 0
+
+
+def cmd_zoom(args) -> int:
+    from svaf_query import zoom
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        result = zoom(
+            store, args.at, window_ms=args.window_ms,
+            layers=args.layers.split(",") if args.layers else None,
+            max_items=args.max_items,
+        )
+    finally:
+        store.close()
+    _emit(result, args.pretty)
+    return 0
+
+
+def cmd_verify(args) -> int:
+    from svaf_answer import answer_at
+    from svaf_query import verify_claim
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        answer = answer_at(store, args.at, window_ms=args.window_ms)
+        checks = [
+            {"claim": claim, "verification": verify_claim(store, claim)}
+            for claim in answer["claims"]
+        ]
+    finally:
+        store.close()
+    _emit({
+        "status": answer["status"],
+        "at_ms": answer["at_ms"],
+        "checks": checks,
+        "coverage": answer["coverage"],
+    }, args.pretty)
+    return 0
+
+
+def cmd_chapters(args) -> int:
+    from svaf_query import chapters
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        result = chapters(store)
+    finally:
+        store.close()
+    _emit({"chapters": result}, args.pretty)
+    return 0
+
+
+def cmd_graph_enrich_manifest(args) -> int:
+    from svaf_graph_enrich import enrich_from_files
+
+    result = enrich_from_files(args.index)
+    if args.output:
+        Path(args.output).write_text(
+            json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    _emit(result, args.pretty)
+    return 0
+
+
+def cmd_graph_enrich_apply(args) -> int:
+    from svaf_graph_enrich import enrich_from_files
+
+    _emit(enrich_from_files(args.index, args.payload), args.pretty)
+    return 0
+
+
 def cmd_graph_build(args) -> int:
     from svaf_graph import build_graph_for_path
 
@@ -542,11 +630,48 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--run-id", type=int, default=None)
     sp.set_defaults(func=cmd_graph_build)
 
+    sp = sub.add_parser("query")
+    sp.add_argument("index")
+    sp.add_argument("question")
+    sp.add_argument("--at", default=None)
+    sp.add_argument("--window-ms", type=int, default=5000)
+    sp.add_argument("--top-k", type=int, default=10)
+    sp.set_defaults(func=cmd_query)
+
+    sp = sub.add_parser("zoom")
+    sp.add_argument("index")
+    sp.add_argument("at")
+    sp.add_argument("--window-ms", type=int, default=5000)
+    sp.add_argument("--layers", default=None,
+                    help="comma-separated modalities")
+    sp.add_argument("--max-items", type=int, default=50)
+    sp.set_defaults(func=cmd_zoom)
+
+    sp = sub.add_parser("verify")
+    sp.add_argument("index")
+    sp.add_argument("at")
+    sp.add_argument("--window-ms", type=int, default=5000)
+    sp.set_defaults(func=cmd_verify)
+
+    sp = sub.add_parser("chapters")
+    sp.add_argument("index")
+    sp.set_defaults(func=cmd_chapters)
+
     sp = sub.add_parser("graph-query")
     sp.add_argument("index")
     sp.add_argument("at")
     sp.add_argument("--window-ms", type=int, default=5000)
     sp.set_defaults(func=cmd_graph_query)
+
+    sp = sub.add_parser("graph-enrich-manifest")
+    sp.add_argument("index")
+    sp.add_argument("--output", default=None)
+    sp.set_defaults(func=cmd_graph_enrich_manifest)
+
+    sp = sub.add_parser("graph-enrich-apply")
+    sp.add_argument("index")
+    sp.add_argument("payload")
+    sp.set_defaults(func=cmd_graph_enrich_apply)
 
     return p
 

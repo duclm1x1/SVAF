@@ -40,6 +40,9 @@ def test_lists_flat_tool_schemas():
         "svaf_list_cached",
         "svaf_vision_manifest",
         "svaf_ingest_agent_vision",
+        "svaf_query_video",
+        "svaf_zoom_video",
+        "svaf_verify_video",
     }
 
     by_name = {tool.name: tool for tool in tools}
@@ -62,6 +65,15 @@ def test_lists_flat_tool_schemas():
     }
     assert set(by_name["svaf_ingest_agent_vision"].input_schema["properties"]) == {
         "input", "replay_path", "profile", "output_dir", "asr_mode",
+    }
+    assert set(by_name["svaf_query_video"].input_schema["properties"]) == {
+        "svaf_path", "question", "at", "window_ms", "top_k",
+    }
+    assert set(by_name["svaf_zoom_video"].input_schema["properties"]) == {
+        "svaf_path", "at", "window_ms", "layers", "max_items",
+    }
+    assert set(by_name["svaf_verify_video"].input_schema["properties"]) == {
+        "svaf_path", "at", "window_ms",
     }
     for tool in tools:
         assert "params (" not in (tool.description or "")

@@ -1,0 +1,22 @@
+[
+  {"question": "What ships on Friday?", "at": "12:35", "expected": "prototype ships on friday"},
+  {"question": "What does the speaker say at 12:35?", "at": "12:35", "expected": "prototype"},
+  {"question": "What is on screen at 12:35?", "at": "12:35", "expected": "launch plan"},
+  {"question": "What text is on screen at 12:35?", "at": "12:35", "expected": "launch plan"},
+  {"question": "What did the team review earlier?", "at": "12:00", "expected": "launch checklist"},
+  {"question": "What happens after the release?", "at": "13:00", "expected": "celebrate"},
+  {"question": "When does the prototype ship?", "at": "12:35", "expected": "friday"},
+  {"question": "What does the slide show?", "at": "12:35", "expected": "friday highlighted"},
+  {"question": "What is highlighted on the calendar?", "at": "12:35", "expected": "friday"},
+  {"question": "What is the launch plan?", "at": "12:35", "expected": "launch plan"},
+  {"question": "prototype", "at": null, "expected": "prototype"},
+  {"question": "launch checklist", "at": null, "expected": "launch checklist"},
+  {"question": "celebrate", "at": null, "expected": "celebrate"},
+  {"question": "Launch Plan", "at": null, "expected": "launch plan"},
+  {"question": "Friday", "at": null, "expected": "friday"},
+  {"question": "What is said at 12:41?", "at": "12:41", "expected": "__unknown__"},
+  {"question": "What is shown at 12:41?", "at": "12:41", "expected": "__unknown__"},
+  {"question": "What is in the gap?", "at": "12:41", "expected": "__unknown__"},
+  {"question": "What is visible at 12:35?", "at": "12:35", "expected": "launch plan"},
+  {"question": "What does the screen say?", "at": "12:35", "expected": "launch plan"}
+]
