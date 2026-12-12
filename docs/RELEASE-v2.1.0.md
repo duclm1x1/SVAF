@@ -6,9 +6,13 @@ Released locally on 2026-12-12. No remote push was performed.
 
 - **Neural vector retrieval**: SentenceTransformers `all-MiniLM-L6-v2` is used
   by default when installed, fused with FTS5 via reciprocal rank fusion.
-  `SVAF_VECTOR=hash` and `off` remain available.
+  `SVAF_VECTOR=hash` and `off` remain available. Paraphrase benchmark: hash
+  0.80 Recall@5 / 0.52 MRR vs neural **1.00 / 1.00**.
 - **Real-video 20-question benchmark**: Recall@10 1.0, MRR 0.72, zero uncited
   claims on a two-speaker clip with real ASR, diarization and graph.
+- **Direct YouTube test**: 15:25 video ingested to 160 shots / 2,365 words /
+  547 claims; DeepSeek answered 12/12 questions with timestamps from the SVAF
+  block alone.
 - **Eight-meeting AMI study**: four tuning meetings 17.1% mean DER; four
   untouched held-out meetings **14.6% mean DER**.
 - **LLM-authored graph enrichment** applied through the replay contract and
@@ -16,7 +20,7 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Verification
 
-- `pytest -q` → 159 passed (final run)
+- `pytest -q` → 160 passed (final run)
 - `compileall` → exit 0
 - Local tag: `v2.1.0`
 

@@ -6,9 +6,13 @@
 - Neural vector retrieval: `sentence-transformers`
   (`all-MiniLM-L6-v2`) behind the existing vector seam, fused with FTS5 via
   RRF. `SVAF_VECTOR=st` is the default when installed; `hash` and `off`
-  remain available.
+  remain available. Paraphrase benchmark: hash **0.80 Recall@5 / 0.52 MRR**
+  vs neural **1.00 / 1.00**. See `docs/RETRIEVAL-BENCHMARK.md`.
 - Real-video 20-question benchmark on a two-speaker clip with real ASR,
   diarization and graph: **Recall@10 1.0 / MRR 0.72**, zero uncited claims.
+- Direct YouTube test: a 15:25 GTA 6 video ingested to 160 shots / 2,365
+  words / 547 claims; DeepSeek answered 12/12 questions with timestamps from
+  the SVAF block alone. See `docs/YOUTUBE-TEST-2026-12-12.md`.
 - Eight-meeting AMI study: four tuning meetings mean **17.1% DER**; four
   untouched held-out meetings mean **14.6% DER**.
 - LLM-authored graph-enrichment payload applied through the replay contract;

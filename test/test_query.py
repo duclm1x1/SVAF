@@ -145,3 +145,76 @@ def test_vector_can_be_disabled(graph_store, monkeypatch):
 
     assert result["status"] == "unknown"
     assert result["claims"] == []
+
+
+def _semantic_store(tmp_path):
+    from svaf_store import EvidenceRef, SVAFStore
+
+    data = json.loads(
+        (Path(__file__).parent / "fixtures" / "semantic_20.json")
+        .read_text(encoding="utf-8")
+    )
+    store = SVAFStore.create(
+        tmp_path / "semantic.svaf", source_path="semantic", duration_ms=120000
+    )
+    run = store.create_run(profile="test", config={})
+    interval = store.add_interval(0, 120000, run_id=run, kind="scene")
+    for item in data["documents"]:
+        store.add_observation(
+            interval, media_id=store.media_id, run_id=run,
+            raw_t_start_ms=item["t_ms"], raw_t_end_ms=item["t_ms"] + 500,
+            modality="speech", kind="word",
+            payload={"text": item["text"]}, confidence=0.9,
+            confidence_kind="model_score", extractor="fixture",
+            extractor_version="1",
+            evidence=[EvidenceRef(
+                modality="speech", t_start_ms=item["t_ms"],
+                t_end_ms=item["t_ms"] + 500,
+            )],
+        )
+    store.add_coverage_segment(
+        run_id=run, layer="speech", t_start_ms=0, t_end_ms=120000,
+        status="complete",
+    )
+    store.finish_run(run, "ready")
+    store.index_search()
+    return store, data
+
+
+def _score_provider(store, data, provider, monkeypatch):
+    from svaf_vector import index_vectors
+
+    monkeypatch.setenv("SVAF_VECTOR", provider)
+    index_vectors(store)
+    hits = 0
+    reciprocal = 0.0
+    for item in data["questions"]:
+        result = query(store, item["question"], top_k=5)
+        texts = [claim["text"].casefold() for claim in result["claims"]]
+        texts += [hit["text"].casefold() for hit in result["retrieved"]]
+        rank = next(
+            (
+                index + 1 for index, text in enumerate(texts)
+                if item["expected"] in text
+            ),
+            None,
+        )
+        if rank:
+            hits += 1
+            reciprocal += 1.0 / rank
+    return hits / len(data["questions"]), reciprocal / len(data["questions"])
+
+
+def test_neural_vectors_beat_hash_on_paraphrases(tmp_path, monkeypatch):
+    store, data = _semantic_store(tmp_path)
+    try:
+        hash_recall, hash_mrr = _score_provider(
+            store, data, "hash", monkeypatch
+        )
+        st_recall, st_mrr = _score_provider(store, data, "st", monkeypatch)
+    finally:
+        store.close()
+
+    assert st_recall > hash_recall, (st_recall, hash_recall)
+    assert st_recall >= 0.75, f"ST recall too low: {st_recall:.2f}"
+    assert st_mrr >= 0.55, f"ST MRR too low: {st_mrr:.2f}"

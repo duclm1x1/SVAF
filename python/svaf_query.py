@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -140,17 +141,26 @@ def retrieve(
         if enabled() else []
     )
     fused: dict[tuple[str, int], dict] = {}
+    fts_weight = float(os.environ.get("SVAF_RRF_FTS", "1.0"))
+    vector_weight = float(os.environ.get("SVAF_RRF_VECTOR", "1.0"))
     for rank, hit in enumerate(lexical):
         key = (hit["kind"], hit["ref_id"])
-        fused[key] = {**hit, "score": 1.0 / (60 + rank + 1), "source": "fts"}
+        fused[key] = {
+            **hit,
+            "score": fts_weight / (60 + rank + 1),
+            "source": "fts",
+        }
     for rank, hit in enumerate(vector):
         key = (hit["kind"], hit["ref_id"])
         if key in fused:
-            fused[key]["score"] += 1.0 / (60 + rank + 1)
+            fused[key]["score"] += vector_weight / (60 + rank + 1)
             fused[key]["source"] = "hybrid"
         else:
-            fused[key] = {**hit, "score": 1.0 / (60 + rank + 1),
-                          "source": "vector"}
+            fused[key] = {
+                **hit,
+                "score": vector_weight / (60 + rank + 1),
+                "source": "vector",
+            }
     hits = sorted(fused.values(), key=lambda item: -item["score"])
     retrieved = []
     seen = set()

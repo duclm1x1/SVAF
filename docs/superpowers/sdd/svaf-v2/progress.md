@@ -142,3 +142,7 @@ Installed `sentence-transformers` 6.3.0 with `all-MiniLM-L6-v2`; `SVAF_VECTOR=st
 Eight-meeting AMI study: four tuning meetings 17.1% mean DER; four untouched held-out meetings 14.6% mean DER (ES2008a 13.7, ES2009a 9.8, ES2010a 15.6, ES2012a 19.1). pyannote still blocked: no HF_TOKEN, gated weights unavailable.
 Live LLM graph enrichment: `test/fixtures/graph_enrichment_llm.json` (DeepSeek V4.1 Flash payload) applied through the replay contract; entities/relations/claims verified, evidence attached, `verify_graph` ok.
 Release: 2.1.0 tagged locally. Final suite 159 passed; compileall exit 0.
+Semantic retrieval benchmark + direct YouTube test
+Paraphrase benchmark (`test/fixtures/semantic_20.json`, 30 docs, 20 synonym questions, top-k 5): hash 0.80 Recall / 0.52 MRR; SentenceTransformers 1.00 / 1.00. RRF weight grid 1/1, 0.5/1, 0.25/1, 0/1, 1/1.5 gives identical results because lexical has no hits; keep 1/1 to preserve truth/real lexical strength. Docs: `docs/RETRIEVAL-BENCHMARK.md`.
+Direct YouTube test `ad0ujb_wCXM` (15:25): 160 shots, 2,365 ASR words (base), 420 entities, 817 relations, 547 claims, 37 summaries, graph verify ok. DeepSeek (current session model) read only the 25.7KB SVAF block and answered 12/12 questions with timestamps/quotes; one payout answer was run-specific. Docs: `docs/YOUTUBE-TEST-2026-12-12.md`.
+pyannote still blocked (no HF_TOKEN); 8-meeting AMI study already recorded (4 tuning 17.1%, 4 held-out 14.6%).

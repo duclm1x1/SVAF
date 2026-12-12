@@ -267,8 +267,11 @@ persistent cache; `verify` checks each claim's evidence and returns
 **Recall@10 1.0 / MRR 0.85** with zero uncited claims. FTS5 is always on.
 `sentence-transformers` is used for neural vectors when installed
 (`SVAF_VECTOR=st`, default); `SVAF_VECTOR=hash` is the dependency-free
-fallback, and `SVAF_VECTOR=off` keeps lexical-only. `clip` cuts the source
-video for a timestamp range.
+fallback, and `SVAF_VECTOR=off` keeps lexical-only. On the paraphrase
+benchmark, hash scores **0.80 Recall@5 / 0.52 MRR** and neural scores
+**1.00 / 1.00**. See
+[docs/RETRIEVAL-BENCHMARK.md](docs/RETRIEVAL-BENCHMARK.md). `clip` cuts the
+source video for a timestamp range.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 
