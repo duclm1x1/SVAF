@@ -8,6 +8,16 @@ Files:
   and question references.
 - `labels.csv` — the 20 questions and expected keywords. Fill `verified`
   (`yes`/`no`) and put corrections in `correction`.
+- `claude_answers.json`, `gemini_answers.json` — independent labels from Claude
+  Haiku 5.5 and Gemini 4 Argon (20/20 agreement with the current labels).
+- `cross_model.json` — per-question comparison.
+
+Check these disagreements against the frames:
+
+- **Q12 / 06:40** — armored truck vs pickup truck.
+- **Q17 / 14:10** — orange vs brown duffel bag.
+- **Q9 / 05:10** — office vs conference room (both accepted).
+- **Q4 / 00:35** — “hostages” vs “people kneeling with hands on head”.
 
 The labels are about visible facts only (rooms, signs, vehicles, pickups,
 screens), so no audio or sound model is needed. DeepSeek can read the frames,

@@ -16,7 +16,8 @@ Released locally on 2026-12-12. No remote push was performed.
 - **Vision-apply**: an agent replay can be applied to an existing index without
   re-ingesting; visual coverage is replaced and marked partial/missing honestly.
   Visual benchmark: 20/20 cited answers, MRR 0.65, against manually authored
-  frame labels (same model; not human-validated).
+  frame labels; Claude Haiku 5.5 and Gemini 4 Argon independently match 20/20.
+  Human review pending.
 - **Eight-meeting AMI study**: four tuning meetings 17.1% mean DER; four
   untouched held-out meetings **14.6% mean DER**.
 - **LLM-authored graph enrichment** applied through the replay contract and

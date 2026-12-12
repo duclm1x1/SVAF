@@ -1,0 +1,392 @@
+{
+  "summary": {
+    "claude_answers": 1.0,
+    "gemini_answers": 1.0
+  },
+  "rows": [
+    {
+      "q": 1,
+      "at": "00:05",
+      "question": "Where is the player standing?",
+      "expected": [
+        "vault",
+        "lockbox",
+        "safe deposit"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Inside a bank vault, beside a metal cart, facing the safe-deposit boxes",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "bank vault with safety deposit boxes",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 2,
+      "at": "00:05",
+      "question": "What is the player smoking?",
+      "expected": [
+        "cigar"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "A lit cigar",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "cigar",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 3,
+      "at": "00:35",
+      "question": "What kind of shop is shown?",
+      "expected": [
+        "clothing",
+        "store"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Clothing store (apparel shop)",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "sportswear clothing store",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 4,
+      "at": "00:35",
+      "question": "Who is sitting on the floor?",
+      "expected": [
+        "hostage",
+        "hands on head",
+        "kneel",
+        "crouch"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "A man in a grey shirt is kneeling; a woman in an orange top is crouched with her hands on her head",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "hostages",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 5,
+      "at": "01:15",
+      "question": "What screen is shown?",
+      "expected": [
+        "map"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "City map overlay (Vice City map) over a dialogue scene with Yasmani",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "Vice City map",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 6,
+      "at": "01:50",
+      "question": "What explosive is on the workbench?",
+      "expected": [
+        "sticky bomb",
+        "bomb"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Sticky bomb",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "Sticky Bomb",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 7,
+      "at": "03:50",
+      "question": "Which bank is on the door sign?",
+      "expected": [
+        "lombank",
+        "lombang"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Lombank",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "Lombank",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 8,
+      "at": "03:50",
+      "question": "What does the door sign say?",
+      "expected": [
+        "business access only",
+        "business access"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "\"Business Access Only\"",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "BUSINESS ACCESS ONLY LOMBANK",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 9,
+      "at": "05:10",
+      "question": "What room is behind the glass?",
+      "expected": [
+        "office",
+        "meeting",
+        "conference",
+        "boardroom"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Conference room (boardroom table with chairs)",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "conference room",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 10,
+      "at": "05:50",
+      "question": "What kind of room has hostages and a guard?",
+      "expected": [
+        "bank lobby",
+        "lobby"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Bank lobby",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "bank lobby",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 11,
+      "at": "10:50",
+      "question": "What is hanging on the apartment wall?",
+      "expected": [
+        "painting",
+        "picture"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "A framed painting of a figure running on a beach at sunset",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "framed picture of a runner and dog on a beach",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 12,
+      "at": "06:40",
+      "question": "What large vehicle is in the alley?",
+      "expected": [
+        "truck",
+        "van"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Dark armored truck (large black truck with roll bar)",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "pickup truck",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 13,
+      "at": "07:30",
+      "question": "What armor pickup is shown?",
+      "expected": [
+        "body armor",
+        "armor"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Body armor",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "Body Armor",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 14,
+      "at": "08:20",
+      "question": "What outfit is selected?",
+      "expected": [
+        "linen suit",
+        "suit"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Pastel Linen Suit & Slip-Ons",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "Pastel Linen Suit & Slip-Ons",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 15,
+      "at": "09:10",
+      "question": "What road structure is overhead?",
+      "expected": [
+        "overpass",
+        "highway"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Elevated highway/overpass with freeway signs",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "highway overpass",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 16,
+      "at": "10:00",
+      "question": "What vehicle blocks the alley?",
+      "expected": [
+        "box truck",
+        "truck"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "White box truck",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "white box truck",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 17,
+      "at": "14:10",
+      "question": "What is the player carrying?",
+      "expected": [
+        "orange bag",
+        "bag"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "An orange duffel bag over the shoulder",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "brown duffel bag",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 18,
+      "at": "11:40",
+      "question": "Who is in the bank lobby?",
+      "expected": [
+        "hostage",
+        "guard"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "A guard in a vest, plus civilians (a woman in a dress and a woman in a cap)",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "security guard and hostages",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 19,
+      "at": "13:00",
+      "question": "What is the player opening in the vault?",
+      "expected": [
+        "safe-deposit",
+        "deposit box",
+        "lockbox"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "A safe-deposit box",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "safety deposit box",
+          "matched": true
+        }
+      }
+    },
+    {
+      "q": 20,
+      "at": "15:00",
+      "question": "Whose map screen is shown?",
+      "expected": [
+        "jason",
+        "lucia"
+      ],
+      "models": {
+        "claude_answers": {
+          "answer": "Pause-menu map; no owner named on it (tab reads \"Jason & Lucia\")",
+          "matched": true
+        },
+        "gemini_answers": {
+          "answer": "Jason & Lucia",
+          "matched": true
+        }
+      }
+    }
+  ]
+}
