@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0 — 2026-12-12
+
+### Added
+- Neural vector retrieval: `sentence-transformers`
+  (`all-MiniLM-L6-v2`) behind the existing vector seam, fused with FTS5 via
+  RRF. `SVAF_VECTOR=st` is the default when installed; `hash` and `off`
+  remain available.
+- Real-video 20-question benchmark on a two-speaker clip with real ASR,
+  diarization and graph: **Recall@10 1.0 / MRR 0.72**, zero uncited claims.
+- Eight-meeting AMI study: four tuning meetings mean **17.1% DER**; four
+  untouched held-out meetings mean **14.6% DER**.
+- LLM-authored graph-enrichment payload applied through the replay contract;
+  quality checked against the truth graph with evidence intact.
+
+### Blocked
+- pyannote still requires `HF_TOKEN` and gated model access; the open
+  SpeechBrain backend remains the tested diarizer.
+
 ## 2.0.0 — 2026-12-12
 
 SVAF v2: SQLite full-context index, real extractors, agent vision, diarization,

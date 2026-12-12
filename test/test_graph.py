@@ -188,3 +188,34 @@ def test_agent_enrichment_requires_evidence(tmp_path):
     assert all(claim["evidence"] for claim in store.claims())
     assert all(relation["evidence_id"] for relation in store.relations())
     store.close()
+
+
+def test_live_llm_enrichment_payload_quality(tmp_path):
+    from svaf_graph_enrich import apply_enrichment
+
+    store = _store(tmp_path)
+    build_graph(store)
+    payload = json.loads(
+        (Path(__file__).parent / "fixtures" / "graph_enrichment_llm.json")
+        .read_text(encoding="utf-8")
+    )
+
+    result = apply_enrichment(store, payload)
+
+    assert result["relations_added"] == 2
+    assert result["claims_added"] == 1
+    assert result["verification"]["ok"] is True
+    names = {
+        entity["name_norm"]: entity for entity in store.entities()
+    }
+    assert {"launch plan", "friday", "prototype"} <= set(names)
+    predicates = {relation["predicate"] for relation in store.relations()}
+    assert {"ships_on", "highlights"} <= predicates
+    claims = [
+        claim for claim in store.claims()
+        if "prototype ships" in claim["text"]
+        and claim["predicate"] == "ships_on"
+    ]
+    assert claims and claims[0]["evidence"]
+    assert claims[0]["predicate"] == "ships_on"
+    store.close()

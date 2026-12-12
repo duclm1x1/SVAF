@@ -178,8 +178,10 @@ provider on top of the same schema.
 `svaf_query.py` builds a persistent FTS5 index over observations, claims,
 events and summaries. `query` combines lexical hits with the extractive
 `answer_at` path, filters to an optional timestamp window, and emits only
-claims with evidence citations. Optional `SVAF_VECTOR=hash` adds dependency-free
-hashed vector retrieval (RRF fusion). `zoom` caches raw windows in
+claims with evidence citations. Optional neural vectors via
+`sentence-transformers` (`SVAF_VECTOR=st`, default when installed) are fused
+with FTS5 by RRF; `SVAF_VECTOR=hash` is the dependency-free fallback and
+`off` keeps lexical-only. `zoom` caches raw windows in
 `zoom_cache`; `verify_claim` checks citation rows and time overlap and returns
 `unknown` when evidence is absent. `clip` cuts the source for a range. CLI
 `query`/`zoom`/`verify`/`chapters`/`clip` and MCP

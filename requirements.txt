@@ -18,3 +18,6 @@ scenedetect>=0.6.4
 #   uv pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 #   uv pip install speechbrain scikit-learn soundfile
 # Requires a Hugging Face token for pyannote: HF_TOKEN
+
+# Optional neural vector retrieval (default when installed):
+#   uv pip install sentence-transformers

@@ -1,0 +1,35 @@
+{
+  "model": "deepseek-v4.1-flash-1017",
+  "entities": [
+    {"kind": "name", "name": "Launch Plan"},
+    {"kind": "date", "name": "Friday"},
+    {"kind": "name", "name": "prototype"}
+  ],
+  "relations": [
+    {
+      "subject": {"kind": "name", "name": "prototype"},
+      "predicate": "ships_on",
+      "object": {"kind": "date", "name": "Friday"},
+      "observation_id": 6,
+      "event_id": 1
+    },
+    {
+      "subject": {"kind": "name", "name": "Launch Plan"},
+      "predicate": "highlights",
+      "object": {"kind": "date", "name": "Friday"},
+      "observation_id": 7,
+      "event_id": 1
+    }
+  ],
+  "claims": [
+    {
+      "text": "The prototype ships on Friday.",
+      "t_start_ms": 753500,
+      "t_end_ms": 755400,
+      "observation_id": 6,
+      "subject": {"kind": "name", "name": "prototype"},
+      "predicate": "ships_on",
+      "object": {"kind": "date", "name": "Friday"}
+    }
+  ]
+}

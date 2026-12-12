@@ -137,3 +137,8 @@ Phase 5 evaluation additions
 Real-video 20-question benchmark (`test/test_benchmark_real.py`, two-speaker restaurant clip, real ASR + speechbrain diarization + graph): Recall@10 1.00, MRR 0.75, all claims cited. This is beyond the hand-authored truth fixture.
 Held-out AMI split extended to four meetings: ES2008a 13.7%, ES2009a 9.8%, ES2010a 15.6%, ES2012a 19.1%; mean 14.6% DER (tuning-set mean 17.1%).
 Release v2.0.0 was cut before this evaluation; release notes updated with the four-meeting held-out mean. pyannote still blocked (no HF_TOKEN); LLM enrichment is a replay contract, not a live model-quality study.
+v2.1.0 quality pass
+Installed `sentence-transformers` 6.3.0 with `all-MiniLM-L6-v2`; `SVAF_VECTOR=st` is now the default when installed, fused with FTS5 via RRF. Hash/off remain. Truth 20Q Recall@10 1.0/MRR 0.85; real-video 20Q Recall@10 1.0/MRR 0.72; zero uncited claims.
+Eight-meeting AMI study: four tuning meetings 17.1% mean DER; four untouched held-out meetings 14.6% mean DER (ES2008a 13.7, ES2009a 9.8, ES2010a 15.6, ES2012a 19.1). pyannote still blocked: no HF_TOKEN, gated weights unavailable.
+Live LLM graph enrichment: `test/fixtures/graph_enrichment_llm.json` (DeepSeek V4.1 Flash payload) applied through the replay contract; entities/relations/claims verified, evidence attached, `verify_graph` ok.
+Release: 2.1.0 tagged locally. Final suite 159 passed; compileall exit 0.

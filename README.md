@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v2.1.0-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -264,10 +264,11 @@ summaries in FTS5, returns `retrieved[]` with scores and citations, and builds
 only cited extractive claims. `zoom` returns the raw window with coverage and a
 persistent cache; `verify` checks each claim's evidence and returns
 `unknown` when citations are missing. The 20-question truth benchmark scores
-**Recall@10 1.0 / MRR 0.85** with zero uncited claims. FTS5 is always on;
-`SVAF_VECTOR=hash` (default) adds dependency-free hashed vector retrieval, and
-`SVAF_VECTOR=off` keeps lexical-only. `clip` cuts the source video for a
-timestamp range.
+**Recall@10 1.0 / MRR 0.85** with zero uncited claims. FTS5 is always on.
+`sentence-transformers` is used for neural vectors when installed
+(`SVAF_VECTOR=st`, default); `SVAF_VECTOR=hash` is the dependency-free
+fallback, and `SVAF_VECTOR=off` keeps lexical-only. `clip` cuts the source
+video for a timestamp range.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 
