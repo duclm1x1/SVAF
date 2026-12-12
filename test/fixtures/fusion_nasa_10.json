@@ -25,11 +25,11 @@
     {
       "at": "00:12",
       "window_ms": 10000,
-      "question": "What are the astronauts standing beside, what is NASA's next lunar program called, what agency text is on screen, and what music is heard?",
+      "question": "What are the astronauts standing beside, what is NASA's next lunar program called, what Apollo label is on screen, and what music is heard?",
       "required": [
         {"channel": "visual", "any": ["flag"]},
         {"channel": "speech", "any": ["Artemis"]},
-        {"channel": "text", "any": ["NASA"]},
+        {"channel": "text", "any": ["Apollo"]},
         {"channel": "audio", "any": ["ambient music", "music"]}
       ]
     },

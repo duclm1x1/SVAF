@@ -10,11 +10,11 @@ sampled highlight reel.
 |---|---|
 | Speech | 879 ASR words, **1.00** |
 | Visual | 51 descriptions, one per shot, **no `missing` intervals** |
-| OCR | 88 observations, **0.9%** sampled |
+| OCR | 191 observations, **3.7%** sampled (8 frames/shot) |
 | Sound | 35 PANNs events, **1.00** audio coverage |
-| Graph | 87 entities, 172 relations, 278 claims, 27 summaries |
+| Graph | 173 entities, 283 relations, 304 claims, 27 summaries |
 
-Visual coverage is one keyframe per shot; it is complete at the shot level, not
+Visual coverage is two keyframes per shot; it is complete at the shot level, not
 frame-by-frame. Answers therefore stay `partial` in wall-clock coverage even
 when every channel is present.
 
@@ -89,8 +89,9 @@ low Earth orbit; the Artemis logo closes the video.
 
 - The index supports a coherent whole-video read across **speech, visual, OCR
   and sound**, with timestamps for every claim.
-- Completing one frame per shot removed all `missing` visual intervals; the
-  graph rebuilt cleanly after pruning stale entities.
+- Completing two frames per shot removed all `missing` visual intervals; the
+  graph rebuilt cleanly after pruning stale entities. OCR density rose from
+  0.9% to 3.7% with 8 frames per shot.
 - The read is grounded in the video, not external knowledge: every section
   above has a corresponding claim or observation in the index.
 
@@ -98,7 +99,8 @@ low Earth orbit; the Artemis logo closes the video.
 
 - OCR is sampled and noisy; absence of text in a shot is not proof no text
   appeared.
-- One keyframe per shot does not capture motion between frames.
+- Visual coverage is two frames per shot, not every frame. It does not capture
+  all motion between samples.
 - ASR has errors (`jet-sint`, `undoch`, `pre -staging`) that are preserved in
   the index rather than silently corrected.
 - PANNs labels include false positives (`Drip`, `Chopping (food)`, `Artillery

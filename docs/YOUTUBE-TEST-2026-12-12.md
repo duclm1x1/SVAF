@@ -15,16 +15,21 @@ Duration: 15:25 (924.7 s), 720p + English audio, local ingest.
 
 No vision replay was applied; the model test used ASR + OCR + graph facts.
 
-## Visual layer from DeepSeek
+## Visual layer
 
-The downloaded video was sampled at 20 keyframes (5 s to 15:00). The current
-DeepSeek model read each frame and wrote descriptions/tags/on-screen text; these
-were applied to the existing index with `vision-apply`:
+The downloaded video was sampled once per shot (160 frames) plus the original
+20 curated keyframes at 5 s to 15:00. The current DeepSeek model read each frame
+and wrote descriptions/tags/on-screen text; these were applied to the existing
+index with `vision-apply`:
 
-- 20 visual observations, model `deepseek-v4.1-flash-1017`
-- visual coverage: 20 intervals `partial`, 613 s `missing` (honest sampling)
-- graph rebuilt: 436 entities, 833 relations, 567 claims, 37 summaries
+- 180 visual observations, model `deepseek-v4.1-vision` (agent replay)
+- visual coverage: 160 intervals `partial`, 5.9 s sampled, **0 missing**
+- graph rebuilt: 500 entities, 1,237 relations, 1,077 claims, 37 summaries
 - `verify_graph`: ok
+
+The 20 curated keyframes are kept because they carry the visual benchmark
+facts; the 160 shot frames remove every visual blank. Full read:
+`docs/GAME-VIDEO-READ.md`.
 
 Visual queries then returned cited descriptions, e.g.:
 

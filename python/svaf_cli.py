@@ -12,6 +12,7 @@ Usage:
   python svaf_cli.py ingest-v2 <source> [--profile fast|balanced|max] [--vision-replay FILE]
   python svaf_cli.py vision-manifest <source> [--output-dir DIR] [--frames-per-shot N]
   python svaf_cli.py vision-apply <index.svaf> <replay.json>
+  python svaf_cli.py ocr-densify <index.svaf> <video> [--frames 8]
   python svaf_cli.py answer <index> <12:35> [--window-ms 5000] [--question TEXT]
   python svaf_cli.py graph-build <index.svaf>
   python svaf_cli.py graph-query <index.svaf> <12:35>
@@ -493,6 +494,16 @@ def cmd_vision_apply(args) -> int:
     return 0
 
 
+def cmd_ocr_densify(args) -> int:
+    from svaf_ocr_densify import densify
+
+    result = densify(
+        args.index, args.video, frames=args.frames, run_id=args.run_id
+    )
+    _emit(result, args.pretty)
+    return 0
+
+
 def cmd_graph_build(args) -> int:
     from svaf_graph import build_graph_for_path
 
@@ -653,6 +664,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("index")
     sp.add_argument("replay")
     sp.set_defaults(func=cmd_vision_apply)
+
+    sp = sub.add_parser("ocr-densify")
+    sp.add_argument("index")
+    sp.add_argument("video")
+    sp.add_argument("--frames", type=int, default=8)
+    sp.add_argument("--run-id", type=int, default=None)
+    sp.set_defaults(func=cmd_ocr_densify)
 
     sp = sub.add_parser("answer")
     sp.add_argument("index")

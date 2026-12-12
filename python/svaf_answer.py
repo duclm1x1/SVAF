@@ -129,28 +129,37 @@ def _speech_claim(store: SVAFStore, words: list[dict], at: int):
     }
 
 
-def _nearest_claim(store, observations, at, kind, text_key="description"):
-    if not observations:
-        return None
-    item = min(
+def _visual_claims(store, observations, at, limit=3):
+    """Nearest distinct visual descriptions inside the window."""
+    ordered = sorted(
         observations,
-        key=lambda obs: abs(obs["t_start_ms"] - at),
+        key=lambda obs: (
+            abs(obs["t_start_ms"] - at),
+            -len(str(obs["payload"].get("description") or "")),
+        ),
     )
-    text = str(item["payload"].get(text_key) or "").strip()
-    if not text:
-        return None
-    return {
-        "kind": kind,
-        "text": text,
-        "t_start_ms": item["t_start_ms"],
-        "t_end_ms": item["t_end_ms"],
-        "observation_id": item["id"],
-        "observation_ids": [item["id"]],
-        "evidence": _evidence(store, item["id"]),
-    }
+    claims = []
+    seen = set()
+    for item in ordered:
+        text = str(item["payload"].get("description") or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        claims.append({
+            "kind": "visual",
+            "text": text,
+            "t_start_ms": item["t_start_ms"],
+            "t_end_ms": item["t_end_ms"],
+            "observation_id": item["id"],
+            "observation_ids": [item["id"]],
+            "evidence": _evidence(store, item["id"]),
+        })
+        if len(claims) >= limit:
+            break
+    return claims
 
 
-def _text_claims(store, observations, at, limit=6):
+def _text_claims(store, observations, at, limit=8):
     """Nearest distinct OCR lines inside the window."""
     ordered = sorted(
         observations,
@@ -269,9 +278,7 @@ def answer_at(
         speech_claim = _speech_claim(store, speech, at_ms)
         if speech_claim:
             claims.append(speech_claim)
-        visual_claim = _nearest_claim(store, visual, at_ms, "visual")
-        if visual_claim:
-            claims.append(visual_claim)
+        claims.extend(_visual_claims(store, visual, at_ms))
         claims.extend(_text_claims(store, text, at_ms))
         claims.extend(_sound_claims(store, audio, at_ms))
 

@@ -60,8 +60,8 @@ previously pending.
   independent annotator would describe every frame the same way.
 - Claude/Gemini provide independent model agreement (19/20 each), not human
   truth; the user sign-off is the human step.
-- Visual coverage is partial: 20 of 160 intervals were sampled; 613 s are
-  `missing`.
+- Visual coverage is partial in wall-clock terms: one frame per shot plus 20
+  curated keyframes, 5.9 s sampled, **0 missing intervals**.
 - The questions target coarse facts, not fine spatial reasoning.
 
 ## Reproduce

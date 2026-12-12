@@ -12,7 +12,8 @@ Released locally on 2026-12-12. No remote push was performed.
   claims on a two-speaker clip with real ASR, diarization and graph.
 - **Direct YouTube test**: 15:25 video ingested to 160 shots / 2,365 words /
   547 claims; DeepSeek answered 12/12 questions with timestamps from the SVAF
-  block alone, then described 20 keyframes applied with `vision-apply`.
+  block alone, then described all 160 shot frames plus 20 curated keyframes
+  applied with `vision-apply` (500 entities / 1,237 relations / 1,077 claims).
 - **Sound understanding**: opt-in PANNs AudioSet tracks detect gunfire, music,
   sirens, vehicles and alarms; 386 events on the 15-minute game video, 10/10
   on a time-pinned retrieval check, and 10/10 top-5 on human-labeled ESC-50
@@ -21,14 +22,18 @@ Released locally on 2026-12-12. No remote push was performed.
   non-speech sound with citations. A 10-question, 40-fact benchmark requires all
   four channels in one answer and scores **10/10 answers, 40/40 channel facts**.
   A 5:31 NASA explainer, a different genre, also scores **10/10, 40/40**; all
-  51 shots have an agent description and the full timeline read is in
-  `docs/CURRENT-VIDEO-READ.md`. See `docs/FUSION-BENCHMARK.md` and
-  `docs/SECOND-VIDEO-TEST.md`.
+  51 shots have two agent descriptions and OCR is densified to 3.7%, with the
+  full timeline read in `docs/CURRENT-VIDEO-READ.md`. See
+  `docs/FUSION-BENCHMARK.md` and `docs/SECOND-VIDEO-TEST.md`.
 - **Vision-apply**: an agent replay can be applied to an existing index without
   re-ingesting; visual coverage is replaced and marked partial/missing honestly.
   Visual benchmark: 20/20 cited answers, MRR 0.65, against manually authored
   frame labels; frame inspection resolved Q12/Q17; Claude and Gemini score
   19/20 each; the user confirmed all 20 labels on 2026-12-12.
+- **Current-video depth**: the NASA explainer has two agent frames per shot
+  (102 frames, no missing visual intervals) and OCR densified to 3.7%; the
+  GTA video has 160 shot frames plus 20 curated keyframes (0 missing). Full
+  reads: `docs/CURRENT-VIDEO-READ.md`, `docs/GAME-VIDEO-READ.md`.
 - **Eight-meeting AMI study**: four tuning meetings 17.1% mean DER; four
   untouched held-out meetings **14.6% mean DER**.
 - **LLM-authored graph enrichment** applied through the replay contract and
@@ -36,7 +41,7 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Verification
 
-- `pytest -q` → 174 passed (final run)
+- `pytest -q` → 175 passed (final run)
 - `compileall` → exit 0
 - Local tag: `v2.1.0`
 

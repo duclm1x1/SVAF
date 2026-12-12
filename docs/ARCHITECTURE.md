@@ -86,6 +86,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_graph.py` | Phase 3 fusion: events, entities, relations, claims, summaries |
 | `python/svaf_graph_enrich.py` | Agent/LLM graph-enrichment replay contract |
 | `python/svaf_sound.py` | PANNs AudioSet sound-event detection |
+| `python/svaf_ocr_densify.py` | Replace OCR with a denser frame grid |
 | `python/svaf_fusion_bench.py` | Cross-modal (speech/visual/OCR/sound) scorer |
 | `python/svaf_query.py` | FTS5 retrieval, cited query planner, zoom cache, verify |
 | `python/svaf_der.py` | Frame-based diarization error rate |

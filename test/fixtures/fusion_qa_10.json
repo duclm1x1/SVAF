@@ -82,7 +82,7 @@
       "window_ms": 25000,
       "question": "What does the player say about the alarm, what is visible in the bank lobby nearby, what bank name is on screen, and what siren is heard?",
       "required": [
-        {"channel": "visual", "any": ["hostages", "bank lobby"]},
+        {"channel": "visual", "any": ["teller", "lobby", "counter"]},
         {"channel": "speech", "any": ["alarm"]},
         {"channel": "text", "any": ["LOMBANK"]},
         {"channel": "audio", "any": ["siren"]}

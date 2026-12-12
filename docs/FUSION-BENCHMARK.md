@@ -15,8 +15,8 @@ of a timestamped answer. It now:
 
 - includes up to five distinct non-speech AudioSet labels from the window
   (`Gunshot, gunfire`, `Music`, `Siren`, `Vehicle`, ...), each with evidence;
-- includes up to six OCR lines, ranked by distance and then by line length so a
-  useful label is not lost to short HUD numbers;
+- includes up to eight OCR lines, ranked by distance and then by line length so
+  a useful label is not lost to short HUD numbers;
 - keeps the existing speech/visual/OCR claims and citations.
 
 No LLM is involved in retrieval or scoring.
@@ -50,8 +50,8 @@ Examples of a fused answer:
   index step). Without them, the answer correctly fails the audio facet.
 - OCR is noisy game HUD text; the selector returns a bounded set, not every
   line on screen.
-- Visual coverage is still sampled (20 keyframes); this is fusion of the
-  evidence SVAF has, not a claim of full-frame vision.
+- Visual coverage is sampled (one frame per shot plus curated keyframes); this
+  is fusion of the evidence SVAF has, not a claim of full-frame vision.
 
 ## Reproduce
 
