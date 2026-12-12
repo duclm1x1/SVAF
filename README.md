@@ -254,7 +254,9 @@ answer: up to six OCR lines and five distinct AudioSet labels from the window,
 plus the nearest speech and visual claims. A 10-question, 40-fact fusion
 benchmark requires every answer to cite all four channels and scores **10/10
 answers, 40/40 channel facts**. The same harness scores **10/10, 40/40** on a
-5:31 NASA explainer, a different genre with archival footage and diagrams. See
+5:31 NASA explainer, a different genre with archival footage and diagrams; its
+full timeline read is in
+[docs/CURRENT-VIDEO-READ.md](docs/CURRENT-VIDEO-READ.md). See
 [docs/FUSION-BENCHMARK.md](docs/FUSION-BENCHMARK.md) and
 [docs/SECOND-VIDEO-TEST.md](docs/SECOND-VIDEO-TEST.md).
 

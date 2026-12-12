@@ -22,7 +22,8 @@
   answer and scores **10/10 answers, 40/40 channel facts**. On a second,
   different genre — a 5:31 narrated NASA explainer — the same harness scores
   **10/10, 40/40**. See `docs/FUSION-BENCHMARK.md` and
-  `docs/SECOND-VIDEO-TEST.md`.
+  `docs/SECOND-VIDEO-TEST.md`; the full timeline read is
+  `docs/CURRENT-VIDEO-READ.md`.
 - Agent vision applied to an existing index (`vision-apply`), with idempotent
   replacement of prior agent observations and honest visual coverage.
 - Visual benchmark on 20 YouTube keyframes: **20/20 cited answers, MRR 0.65**

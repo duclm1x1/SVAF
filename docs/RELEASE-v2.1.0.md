@@ -20,8 +20,10 @@ Released locally on 2026-12-12. No remote push was performed.
 - **Cross-modal fusion**: a timestamped answer bundles speech, visual, OCR and
   non-speech sound with citations. A 10-question, 40-fact benchmark requires all
   four channels in one answer and scores **10/10 answers, 40/40 channel facts**.
-  A 5:31 NASA explainer, a different genre, also scores **10/10, 40/40**. See
-  `docs/FUSION-BENCHMARK.md` and `docs/SECOND-VIDEO-TEST.md`.
+  A 5:31 NASA explainer, a different genre, also scores **10/10, 40/40**; all
+  51 shots have an agent description and the full timeline read is in
+  `docs/CURRENT-VIDEO-READ.md`. See `docs/FUSION-BENCHMARK.md` and
+  `docs/SECOND-VIDEO-TEST.md`.
 - **Vision-apply**: an agent replay can be applied to an existing index without
   re-ingesting; visual coverage is replaced and marked partial/missing honestly.
   Visual benchmark: 20/20 cited answers, MRR 0.65, against manually authored
@@ -34,7 +36,7 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Verification
 
-- `pytest -q` → 173 passed (final run)
+- `pytest -q` → 174 passed (final run)
 - `compileall` → exit 0
 - Local tag: `v2.1.0`
 

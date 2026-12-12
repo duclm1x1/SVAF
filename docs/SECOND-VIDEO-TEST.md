@@ -14,7 +14,7 @@ not redistributed.
 ```bash
 python python/svaf_cli.py ingest-v2 video.mp4 --profile balanced --sound
 python python/svaf_cli.py vision-manifest video.mp4 --frames-per-shot 1
-# agent describes 18 selected frames into vision_replay.json
+# agent describes 51 frames into vision_replay.json
 python python/svaf_cli.py vision-apply video.svaf vision_replay.json
 python python/svaf_cli.py graph-build video.svaf
 ```
@@ -26,15 +26,16 @@ python python/svaf_cli.py graph-build video.svaf
 | Duration / shots | 331 s / 51 shots |
 | Speech | 879 ASR words, coverage **1.00** |
 | OCR | 88 observations, coverage **0.009** (sampled frames) |
-| Vision | 18 agent-described frames, coverage **0.0016** |
+| Vision | 51 agent-described frames (one per shot), coverage **0.0046** |
 | Sound | 35 PANNs events + activity events, coverage **1.00** |
-| Graph | 78 entities, 130 relations, 245 claims, 27 summaries |
+| Graph | 87 entities, 172 relations, 278 claims, 27 summaries |
 | Graph verification | **ok**, no issues |
 | Speaker diarization | skipped (balanced profile) |
 
-Visual coverage is low because only 18 of 51 intervals were sampled; 176 s are
-`missing`. The answer contract reports that rather than pretending full-frame
-vision.
+Visual coverage is low in wall-clock terms because each shot is represented by
+one sampled frame (1.7 s of keyframe credit across 331 s). Every shot now has a
+description, so no interval is `missing`; the answer contract still reports
+`partial` because it does not claim full-frame vision.
 
 ## Cross-modal fusion
 
@@ -69,6 +70,8 @@ failure.
   the timeline.
 - OCR coverage is 0.9%; many frames have no text. Absence of OCR is not proof
   that no text appeared.
+- Visual coverage is one frame per shot, not every frame. It removes `missing`
+  intervals but does not capture motion between samples.
 - One run, one video. A meeting corpus (AMI video) would test multi-speaker
   turn-taking; the AMI study here is audio-only.
 - No human labels were collected for this video.
@@ -82,3 +85,5 @@ python python/svaf_fusion_bench.py video.svaf \
 ```
 
 Expected: `{"count": 10, "accuracy": 1.0, "channel_recall": 1.0, "misses": []}`.
+
+For the full timeline read, see `docs/CURRENT-VIDEO-READ.md`.

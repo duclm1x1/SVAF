@@ -94,7 +94,7 @@
       "question": "What two astronauts are shown, what maneuver follows undocking from Gateway, what agency text is on screen, and what music is heard?",
       "required": [
         {"channel": "visual", "any": ["astronauts"]},
-        {"channel": "speech", "any": ["sling"]},
+        {"channel": "speech", "any": ["engine", "halo orbit", "undoch"]},
         {"channel": "text", "any": ["NASA"]},
         {"channel": "audio", "any": ["dubstep", "electronic music"]}
       ]

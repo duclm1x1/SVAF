@@ -1616,6 +1616,17 @@ class SVAFStore:
                 "DELETE FROM summaries WHERE media_id = ? AND run_id = ?",
                 (self.media_id, run_id),
             )
+            self._conn.execute(
+                "DELETE FROM entities WHERE id NOT IN ("
+                " SELECT subject_id FROM relations WHERE subject_id IS NOT NULL"
+                " UNION SELECT object_id FROM relations"
+                " WHERE object_id IS NOT NULL"
+                " UNION SELECT subject_id FROM claims"
+                " WHERE subject_id IS NOT NULL"
+                " UNION SELECT object_id FROM claims"
+                " WHERE object_id IS NOT NULL"
+                ")"
+            )
 
     def verify_graph(self) -> dict:
         issues: list[str] = []

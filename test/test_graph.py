@@ -94,6 +94,20 @@ def test_orphan_entity_is_reported(tmp_path):
     store.close()
 
 
+def test_graph_rebuild_prunes_stale_entities(tmp_path):
+    store = _store(tmp_path)
+    build_graph(store)
+    store.add_entity("name", "Stale Entity")
+
+    result = build_graph(store)
+
+    assert result["verification"]["ok"] is True
+    assert "stale entity" not in {
+        entity["name_norm"] for entity in store.entities()
+    }
+    store.close()
+
+
 def test_cross_modal_event_and_claims(tmp_path):
     store = _store(tmp_path)
     result = build_graph(store)
