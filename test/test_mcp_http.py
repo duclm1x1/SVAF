@@ -58,7 +58,7 @@ def test_streamable_http_serves_the_same_nine_tools():
                 return await client.list_tools()
 
         tools = asyncio.run(scenario()).tools
-        assert len(tools) == 12
+        assert len(tools) == 13
         assert {tool.name for tool in tools} == {
             "svaf_ingest_video",
             "svaf_summarize_video",
@@ -72,6 +72,7 @@ def test_streamable_http_serves_the_same_nine_tools():
             "svaf_query_video",
             "svaf_zoom_video",
             "svaf_verify_video",
+            "svaf_clip_video",
         }
     finally:
         process.terminate()
@@ -80,3 +81,4 @@ def test_streamable_http_serves_the_same_nine_tools():
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
+

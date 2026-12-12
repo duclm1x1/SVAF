@@ -19,6 +19,7 @@ Usage:
   python svaf_cli.py zoom <index.svaf> 12:35 [--layers speech,text]
   python svaf_cli.py verify <index.svaf> 12:35
   python svaf_cli.py chapters <index.svaf>
+  python svaf_cli.py clip <index.svaf> 12:35 12:45 --output clip.mp4
   python svaf_cli.py summarize <svaf.json|source>
   python svaf_cli.py search <svaf.json|source> <query> [--type all|visual|transcript|text] [--max 10]
   python svaf_cli.py seek <svaf.json|source> <timestamp_ms>
@@ -464,6 +465,19 @@ def cmd_graph_enrich_apply(args) -> int:
     return 0
 
 
+def cmd_clip(args) -> int:
+    from svaf_query import clip
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        result = clip(store, args.start, args.end, args.output)
+    finally:
+        store.close()
+    _emit(result, args.pretty)
+    return 0
+
+
 def cmd_graph_build(args) -> int:
     from svaf_graph import build_graph_for_path
 
@@ -656,6 +670,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("chapters")
     sp.add_argument("index")
     sp.set_defaults(func=cmd_chapters)
+
+    sp = sub.add_parser("clip")
+    sp.add_argument("index")
+    sp.add_argument("start")
+    sp.add_argument("end")
+    sp.add_argument("--output", required=True)
+    sp.set_defaults(func=cmd_clip)
 
     sp = sub.add_parser("graph-query")
     sp.add_argument("index")

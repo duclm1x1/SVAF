@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,11 @@ import pytest
 from svaf_graph import build_graph
 from svaf_query import chapters, query, verify_claim, zoom
 from test_graph import _store
+
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg/ffprobe not on PATH",
+)
 
 QUESTIONS = json.loads(
     (Path(__file__).parent / "fixtures" / "questions_20.json").read_text(
@@ -100,3 +106,42 @@ def test_20_question_benchmark_recall_and_zero_uncited(graph_store):
     mrr = reciprocal_rank / len(QUESTIONS)
     assert recall >= 0.90, f"Recall@10 too low: {recall:.2f}"
     assert mrr >= 0.75, f"MRR too low: {mrr:.2f}"
+
+
+@needs_ffmpeg
+def test_clip_writes_a_media_file(tmp_path, sample_video):
+    from svaf_query import clip
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.create(
+        tmp_path / "clip.svaf", source_path=str(sample_video), duration_ms=9000
+    )
+    run = store.create_run(profile="test", config={})
+    store.finish_run(run, "ready")
+    output = tmp_path / "clip.mp4"
+
+    result = clip(store, "00:01", "00:03", output)
+    store.close()
+
+    assert result["status"] == "success"
+    assert output.is_file()
+    assert result["bytes"] > 0
+
+
+def test_hash_vector_similarity_and_hybrid_fuzzy_query(graph_store):
+    from svaf_vector import cosine, embed
+
+    assert cosine(embed("prototype ships"), embed("prototype ship")) > cosine(
+        embed("prototype ships"), embed("restaurant table")
+    )
+    result = query(graph_store, "prototyp", top_k=10)
+    texts = [claim["text"].casefold() for claim in result["claims"]]
+    assert any("prototype" in text for text in texts)
+
+
+def test_vector_can_be_disabled(graph_store, monkeypatch):
+    monkeypatch.setenv("SVAF_VECTOR", "off")
+    result = query(graph_store, "prototyp", top_k=10)
+
+    assert result["status"] == "unknown"
+    assert result["claims"] == []

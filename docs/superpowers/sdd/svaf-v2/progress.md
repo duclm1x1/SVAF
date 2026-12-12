@@ -128,3 +128,8 @@ Added `python/svaf_query.py`: FTS5 index over observations/claims/events/summari
 Ruling: lexical FTS5 is the no-key provider; optional vector search/LLM provider remains later. Cost if wrong: paraphrase queries rely on token overlap.
 Ruling: MCP query tools require a v2 `.svaf` store (not `.svaf.json`); v1 remains queryable through the existing v1 tools.
 Agent/LLM graph enrichment: `graph-enrich-manifest` exposes observations + evidence; `graph-enrich-apply` accepts entities/relations/claims, requires an observation_id for each relation/claim and reuses its evidence id. Uncited items are dropped; `verify_graph` remains green. Test: test_agent_enrichment_requires_evidence.
+v2.0.0 release tail
+Added `clip` (ffmpeg range cut from the source) and optional `SVAF_VECTOR=hash` hashed-vector retrieval fused with FTS5 via RRF; `SVAF_VECTOR=off` keeps lexical-only. CLI `clip`; MCP `svaf_clip_video` (13 tools).
+Version bumped in package.json and README badge; CHANGELOG 2.0.0 and `docs/RELEASE-v2.0.0.md`; local annotated tag `v2.0.0` (no push).
+Final suite: `pytest -q` -> 157 passed; compileall exit 0.
+Known tail: vector is hashed, not neural; `svaf_clip` uses source stream copy with re-encode fallback; pyannote still unverified without HF_TOKEN.

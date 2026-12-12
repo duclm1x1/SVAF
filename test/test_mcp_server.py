@@ -43,6 +43,7 @@ def test_lists_flat_tool_schemas():
         "svaf_query_video",
         "svaf_zoom_video",
         "svaf_verify_video",
+        "svaf_clip_video",
     }
 
     by_name = {tool.name: tool for tool in tools}
@@ -74,6 +75,9 @@ def test_lists_flat_tool_schemas():
     }
     assert set(by_name["svaf_verify_video"].input_schema["properties"]) == {
         "svaf_path", "at", "window_ms",
+    }
+    assert set(by_name["svaf_clip_video"].input_schema["properties"]) == {
+        "svaf_path", "start", "end", "output",
     }
     for tool in tools:
         assert "params (" not in (tool.description or "")
@@ -196,3 +200,4 @@ def test_mcp_agent_vision_manifest_and_ingest(
     assert result["vision_provider"] == "agent-replay"
     assert result["vision_frames"] == 1
     assert (tmp_path / "svaf_test.svaf").exists()
+

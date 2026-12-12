@@ -1,6 +1,44 @@
 # Changelog
 
-## Unreleased — v2 storage foundation
+## 2.0.0 — 2026-12-12
+
+SVAF v2: SQLite full-context index, real extractors, agent vision, diarization,
+fusion graph, cited query/verify and MCP tools.
+
+### Added
+- v2 `.svaf` SQLite store with runs, intervals, observations, evidence and
+  segment coverage; v1 `.svaf.json` import/export remains compatible.
+- v2 ingest profiles (`fast`/`balanced`/`max`) with real shots, word ASR,
+  subtitles/OCR tracks, audio events, vision and diarization.
+- Chunked local/API ASR with overlap dedupe; 45-minute uploads stay under
+  19 MB.
+- Embedded/sidecar subtitles with language selection and OCR dedupe.
+- Agent-provided vision (`vision-manifest` → replay) and MCP
+  `svaf_vision_manifest`/`svaf_ingest_agent_vision`; no second vision key.
+- Open SpeechBrain diarization (pyannote optional with `HF_TOKEN`); speaker
+  turns are observations with evidence. Held-out AMI mean DER **13.0%**.
+- Phase 3 fusion graph: events, canonical entities, evidence-backed relations,
+  claims with `claim_evidence`, micro/meso/macro summaries; `graph-build`,
+  `graph-query`, `graph-enrich-manifest/apply`.
+- Phase 4 retrieval: FTS5 + optional hash-vector hybrid search, cited query
+  planner, cached `zoom`, `verify`, `chapters`, `clip`; MCP query/zoom/verify/
+  clip tools (13 total).
+- Deterministic `answer <index> 12:35` with exact quotes, observation ids,
+  coverage-in-range and gaps; 20-question truth benchmark Recall@10 1.0,
+  MRR 0.85.
+- `.env` loader and optional install notes for torch/speechbrain/scikit-learn.
+
+### Fixed
+- Honest coverage: sampled OCR/vision are `partial`, caps `missing`, provider
+  failures `error`; no fabricated audio; failed runs remove partial indexes.
+- v1 projection maps shots to scenes; output naming is collision-safe;
+  projections are atomic.
+
+## Unreleased — next wave
+
+- Phase 5 evaluation/tuning and any remaining provider work.
+
+### v2.0.0 detail — storage foundation
 
 - Added `python/svaf_store.py`: SQLite `.svaf` schema with `runs`, intervals,
   observations, evidence, tracks, events and segment-based coverage.
@@ -50,10 +88,12 @@
   are rejected.
 - Added Phase 4 retrieval/query/verify (`python/svaf_query.py`): persistent
   FTS5 index over observations/claims/events/summaries, cited query planner,
-  cached `zoom`, `verify_claim`, and chapters. CLI `query`/`zoom`/`verify`/
-  `chapters`; MCP `svaf_query_video`, `svaf_zoom_video`, `svaf_verify_video`
-  (12 tools). 20-question truth benchmark: **Recall@10 1.0 / MRR 0.85**, zero
-  uncited claims, gaps return `unknown`.
+  cached `zoom`, `verify_claim`, chapters, `clip`, and optional
+  `SVAF_VECTOR=hash` hybrid retrieval. CLI `query`/`zoom`/`verify`/
+  `chapters`/`clip`; MCP `svaf_query_video`, `svaf_zoom_video`,
+  `svaf_verify_video`, `svaf_clip_video` (13 tools). 20-question truth
+  benchmark: **Recall@10 1.0 / MRR 0.85**, zero uncited claims, gaps return
+  `unknown`.
 - Held-out diarization study: untouched AMI **13.0% mean DER** (ES2008a 13.7%,
   ES2009a 9.8%, ES2010a 15.6%) with the open SpeechBrain backend. pyannote
   remains unavailable without `HF_TOKEN`.

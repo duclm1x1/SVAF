@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.0.1-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v2.0.0-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -147,7 +147,7 @@ python python/svaf_mcp_server.py --http --port 9000
 
 Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-Twelve tools are exposed with flat arguments — see [docs/MCP.md](docs/MCP.md).
+Thirteen tools are exposed with flat arguments — see [docs/MCP.md](docs/MCP.md).
 
 ### v2 full-context index (preview)
 
@@ -189,6 +189,7 @@ python python/svaf_cli.py query output/episode.svaf "What ships?" --at 12:35
 python python/svaf_cli.py zoom output/episode.svaf 12:35 --layers speech,text
 python python/svaf_cli.py verify output/episode.svaf 12:35
 python python/svaf_cli.py chapters output/episode.svaf
+python python/svaf_cli.py clip output/episode.svaf 12:35 12:45 --output clip.mp4
 
 # Export a v1-compatible projection
 python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.json
@@ -263,7 +264,10 @@ summaries in FTS5, returns `retrieved[]` with scores and citations, and builds
 only cited extractive claims. `zoom` returns the raw window with coverage and a
 persistent cache; `verify` checks each claim's evidence and returns
 `unknown` when citations are missing. The 20-question truth benchmark scores
-**Recall@10 1.0 / MRR 0.85** with zero uncited claims.
+**Recall@10 1.0 / MRR 0.85** with zero uncited claims. FTS5 is always on;
+`SVAF_VECTOR=hash` (default) adds dependency-free hashed vector retrieval, and
+`SVAF_VECTOR=off` keeps lexical-only. `clip` cuts the source video for a
+timestamp range.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 
@@ -318,7 +322,7 @@ SVAF/
 │   ├── svaf_reader.py        # query interface
 │   ├── online_reader.py      # URL detection + yt-dlp + ffprobe
 │   ├── svaf_cli.py           # unified JSON CLI (used by the Dive tools)
-│   ├── svaf_mcp_server.py    # MCP server (12 tools, stdio + streamable HTTP)
+│   ├── svaf_mcp_server.py    # MCP server (13 tools, stdio + streamable HTTP)
 │   ├── svaf_store.py         # v2 SQLite index (runs, coverage, evidence)
 │   ├── svaf_extract.py       # Phase 2 extractors (shots, ASR, OCR, audio)
 │   ├── svaf_asr.py           # chunked word ASR (local + API, overlap dedupe)

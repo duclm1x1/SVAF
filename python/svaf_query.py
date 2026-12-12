@@ -37,9 +37,13 @@ def _terms(question: str) -> str:
 
 
 def _ensure_index(store: SVAFStore, run_id: int | None = None) -> int:
+    from svaf_vector import enabled, index_vectors
+
     resolved = store._resolve_run_id(run_id)
     if store.meta.get("search_index_run_id") != str(resolved):
-        return store.index_search(resolved)
+        store.index_search(resolved)
+    if enabled() and store.meta.get("vector_index_run_id") != str(resolved):
+        index_vectors(store, resolved)
     return 0
 
 
@@ -128,7 +132,26 @@ def retrieve(
 ) -> list[dict]:
     _ensure_index(store)
     terms = _terms(question)
-    hits = store.search(terms, limit=max(top_k * 3, 10)) if terms else []
+    lexical = store.search(terms, limit=max(top_k * 3, 10)) if terms else []
+    from svaf_vector import enabled, search_vectors
+
+    vector = (
+        search_vectors(store, question, limit=max(top_k * 3, 10))
+        if enabled() else []
+    )
+    fused: dict[tuple[str, int], dict] = {}
+    for rank, hit in enumerate(lexical):
+        key = (hit["kind"], hit["ref_id"])
+        fused[key] = {**hit, "score": 1.0 / (60 + rank + 1), "source": "fts"}
+    for rank, hit in enumerate(vector):
+        key = (hit["kind"], hit["ref_id"])
+        if key in fused:
+            fused[key]["score"] += 1.0 / (60 + rank + 1)
+            fused[key]["source"] = "hybrid"
+        else:
+            fused[key] = {**hit, "score": 1.0 / (60 + rank + 1),
+                          "source": "vector"}
+    hits = sorted(fused.values(), key=lambda item: -item["score"])
     retrieved = []
     seen = set()
     for hit in hits:
@@ -187,6 +210,11 @@ def query(
             })
     for hit in retrieved:
         if len(claims) >= top_k:
+            break
+        if (
+            at_ms is not None and answer is not None
+            and answer["status"] == "unknown" and answer["gaps"]
+        ):
             break
         text = hit["text"].strip()
         if not text or text in seen_text:
@@ -322,6 +350,66 @@ def zoom(
              datetime.now(timezone.utc).isoformat()),
         )
     return result
+
+
+def clip(
+    store: SVAFStore,
+    t_start: str | int,
+    t_end: str | int,
+    output: str | Path,
+) -> dict:
+    """Cut a source clip for a timestamp range using ffmpeg."""
+    import os
+    import subprocess
+    import tempfile
+
+    from online_reader import get_ffmpeg_input
+
+    start_ms = parse_timestamp(t_start)
+    end_ms = parse_timestamp(t_end)
+    duration = int(store.media.get("duration_ms") or 0)
+    if end_ms <= start_ms:
+        raise ValueError("clip end must be after start")
+    if duration and end_ms > duration:
+        raise ValueError("clip end is outside the video")
+    source, is_temp = get_ffmpeg_input(store.media["path"])
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        command = [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-ss", f"{start_ms / 1000:.3f}", "-i", source,
+            "-t", f"{(end_ms - start_ms) / 1000:.3f}",
+            "-c", "copy", "-avoid_negative_ts", "make_zero", str(output),
+        ]
+        result = subprocess.run(command, capture_output=True, timeout=300)
+        if result.returncode != 0:
+            command = [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-ss", f"{start_ms / 1000:.3f}", "-i", source,
+                "-t", f"{(end_ms - start_ms) / 1000:.3f}",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", str(output),
+            ]
+            result = subprocess.run(command, capture_output=True, timeout=600)
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"ffmpeg clip failed: {result.stderr[-300:].decode(errors='replace')}"
+            )
+        return {
+            "status": "success",
+            "output": str(output),
+            "t_start_ms": start_ms,
+            "t_end_ms": end_ms,
+            "duration_ms": end_ms - start_ms,
+            "bytes": os.path.getsize(output) if output.is_file() else 0,
+        }
+    finally:
+        if is_temp:
+            parent = os.path.dirname(source)
+            if os.path.basename(parent).startswith("svaf_"):
+                import shutil
+                shutil.rmtree(parent, ignore_errors=True)
 
 
 def chapters(store: SVAFStore) -> list[dict]:

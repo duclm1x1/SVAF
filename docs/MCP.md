@@ -22,6 +22,7 @@ All arguments are flat objects — no nested `params` wrapper.
 | `svaf_query_video` | yes | `svaf_path` (required), `question` (required), `at`, `window_ms`, `top_k` |
 | `svaf_zoom_video` | yes | `svaf_path`, `at`, `window_ms`, `layers`, `max_items` |
 | `svaf_verify_video` | yes | `svaf_path`, `at`, `window_ms` |
+| `svaf_clip_video` | no | `svaf_path`, `start`, `end`, `output` |
 
 `svaf_path` is either a `.svaf.json` path or a source URL/path that was already
 ingested. `svaf_ingest_video` reuses the cache unless `force_reingest: true`.

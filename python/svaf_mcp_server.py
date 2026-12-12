@@ -546,6 +546,34 @@ async def svaf_verify_video(
 
 
 @mcp.tool(
+    name="svaf_clip_video",
+    annotations=ToolAnnotations(
+        title="Clip SVAF Video",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=True,
+    ),
+)
+async def svaf_clip_video(
+    svaf_path: Annotated[str, Field(min_length=1)],
+    start: Annotated[str, Field(description="Clip start: 12:35 or milliseconds.")],
+    end: Annotated[str, Field(description="Clip end: 12:45 or milliseconds.")],
+    output: Annotated[str, Field(min_length=1, description="Output media path.")],
+) -> str:
+    """Cut the source video to a timestamp range with ffmpeg."""
+    from svaf_query import clip
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(svaf_path)
+    try:
+        result = clip(store, start, end, output)
+    finally:
+        store.close()
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
     name="svaf_summarize_video",
     annotations=ToolAnnotations(
         title="Summarize SVAF Video",

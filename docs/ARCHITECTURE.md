@@ -75,7 +75,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_reader.py` | Query interface: `seek`, `search`, `summarize`, `to_prompt` |
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
-| `python/svaf_mcp_server.py` | MCP server exposing 12 tools (MCP SDK 2.x) |
+| `python/svaf_mcp_server.py` | MCP server exposing 13 tools (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
 | `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |
@@ -178,10 +178,13 @@ provider on top of the same schema.
 `svaf_query.py` builds a persistent FTS5 index over observations, claims,
 events and summaries. `query` combines lexical hits with the extractive
 `answer_at` path, filters to an optional timestamp window, and emits only
-claims with evidence citations. `zoom` caches raw windows in `zoom_cache`;
-`verify_claim` checks citation rows and time overlap and returns `unknown` when
-evidence is absent. CLI `query`/`zoom`/`verify`/`chapters` and MCP
-`svaf_query_video`/`svaf_zoom_video`/`svaf_verify_video` expose the same.
+claims with evidence citations. Optional `SVAF_VECTOR=hash` adds dependency-free
+hashed vector retrieval (RRF fusion). `zoom` caches raw windows in
+`zoom_cache`; `verify_claim` checks citation rows and time overlap and returns
+`unknown` when evidence is absent. `clip` cuts the source for a range. CLI
+`query`/`zoom`/`verify`/`chapters`/`clip` and MCP
+`svaf_query_video`/`svaf_zoom_video`/`svaf_verify_video`/`svaf_clip_video`
+expose the same.
 
 The 20-question truth benchmark reports Recall@10 1.0, MRR 0.85 and zero
 uncited claims; gap questions return `unknown`. Lexical FTS5 is the no-key
