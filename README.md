@@ -250,7 +250,7 @@ score 10/10 top-5. See
 ### Full-context fusion
 
 `answer_at` now bundles speech, visual, OCR and non-speech sound in one cited
-answer: up to eight OCR lines and five distinct AudioSet labels from the window,
+answer: up to 24 OCR lines and five distinct AudioSet labels from the window,
 plus the nearest speech and visual claims. A 10-question, 40-fact fusion
 benchmark requires every answer to cite all four channels and scores **10/10
 answers, 40/40 channel facts**. The same harness scores **10/10, 40/40** on a
@@ -260,9 +260,10 @@ full timeline read is in
 [docs/FUSION-BENCHMARK.md](docs/FUSION-BENCHMARK.md) and
 [docs/SECOND-VIDEO-TEST.md](docs/SECOND-VIDEO-TEST.md).
 Both current videos are fully covered at shot level: the 15:25 game video has
-160 shot frames plus 20 curated keyframes (**0 missing**), and the NASA
-explainer has two frames per shot with OCR densified from 0.9% to 3.7%. Full
-reads: [docs/GAME-VIDEO-READ.md](docs/GAME-VIDEO-READ.md) and
+160 shot frames + 148 motion peaks + 20 curated keyframes (**0 missing**) and
+OCR densified to 4.1%; the NASA explainer has two fixed frames plus a motion
+peak per shot with OCR densified from 0.9% to 3.7%. Full reads:
+[docs/GAME-VIDEO-READ.md](docs/GAME-VIDEO-READ.md) and
 [docs/CURRENT-VIDEO-READ.md](docs/CURRENT-VIDEO-READ.md).
 
 ### Denser OCR
@@ -271,6 +272,13 @@ reads: [docs/GAME-VIDEO-READ.md](docs/GAME-VIDEO-READ.md) and
 existing index with a denser frame grid, without re-running ASR or sound. On the
 5:31 NASA explainer it raised text observations from 88 to 191 and text coverage
 from 0.9% to 3.7%.
+
+### Motion-aware keyframes
+
+`motion-manifest video.mp4 --per-shot 1` scores low-resolution frame differences,
+keeps the strongest non-adjacent peaks inside each shot, and writes full-size
+frames plus a manifest. This targets action and transitions instead of fixed
+midpoint sampling.
 
 ### Ask at a timestamp
 

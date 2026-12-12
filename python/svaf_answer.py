@@ -159,7 +159,7 @@ def _visual_claims(store, observations, at, limit=3):
     return claims
 
 
-def _text_claims(store, observations, at, limit=8):
+def _text_claims(store, observations, at, limit=24):
     """Nearest distinct OCR lines inside the window."""
     ordered = sorted(
         observations,

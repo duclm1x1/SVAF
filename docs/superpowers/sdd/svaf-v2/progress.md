@@ -177,3 +177,7 @@ NASA: added a second keyframe per shot (102 total, 0 missing, 3.4 s sampled) and
 GTA: described all 160 shot frames with 8 parallel agents, merged with the 20 curated keyframes (180 visual observations, 0 missing, 5.9 s sampled). Graph 500 entities/1,237 relations/1,077 claims/37 summaries, verify ok. Visual benchmark 20/20 (MRR 0.65), fusion 10/10, 40/40, sound 10/10. Full reads: `docs/GAME-VIDEO-READ.md`, `docs/CURRENT-VIDEO-READ.md`.
 Added `svaf_ocr_densify.py` + `ocr-densify` CLI and test. Full suite 175 passed; compile clean.
 Caveat: one/two frames per shot is not full motion; OCR is sampled; fusion/read fixtures authored from the same videos.
+Dense OCR + motion peaks on both videos
+GTA OCR densified 8 frames/shot: 229->2,193 text observations, coverage 1.0%->4.1%. Added `svaf_motion.py` + `motion-manifest` CLI: 2 fps candidates, frame-difference peaks, one per shot. NASA 51 motion peaks merged to 153 visual frames (ratio 1.4%); GTA 148 motion peaks merged to 328 visual frames (ratio 1.05%); both 0 missing. Graphs: NASA 204 entities/331 relations/304 claims; GTA 500/2,235/1,122; both verify ok.
+Benchmarks after: GTA fusion 10/10, visual 20/20 (MRR 0.65), sound 10/10; NASA fusion 10/10, 40/40. `answer_at` now includes up to 24 OCR lines and multiple visual frames, since dense OCR can exceed the old limit. Full suite 176 passed; compile clean.
+Caveat: motion peaks are 0.5s-resolution frame differences, not optical flow; OCR and frames remain sampled.

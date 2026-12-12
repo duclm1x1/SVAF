@@ -14,7 +14,8 @@ not redistributed.
 ```bash
 python python/svaf_cli.py ingest-v2 video.mp4 --profile balanced --sound
 python python/svaf_cli.py vision-manifest video.mp4 --frames-per-shot 1
-# agent describes 51 frames into vision_replay.json
+python python/svaf_cli.py motion-manifest video.mp4 --output-dir motion --per-shot 1
+# agent describes the fixed and motion-peak frames into vision_replay.json
 python python/svaf_cli.py vision-apply video.svaf vision_replay.json
 python python/svaf_cli.py ocr-densify video.svaf video.mp4 --frames 8
 python python/svaf_cli.py graph-build video.svaf
@@ -27,16 +28,17 @@ python python/svaf_cli.py graph-build video.svaf
 | Duration / shots | 331 s / 51 shots |
 | Speech | 879 ASR words, coverage **1.00** |
 | OCR | 191 observations, coverage **0.037** (8 frames/shot) |
-| Vision | 102 agent-described frames (two per shot), coverage **0.0091** |
+| Vision | 153 agent-described frames (2 fixed + 1 motion per shot), coverage **0.0137** |
 | Sound | 35 PANNs events + activity events, coverage **1.00** |
-| Graph | 173 entities, 283 relations, 304 claims, 27 summaries |
+| Graph | 204 entities, 331 relations, 304 claims, 27 summaries |
 | Graph verification | **ok**, no issues |
 | Speaker diarization | skipped (balanced profile) |
 
 Visual coverage is low in wall-clock terms because each shot is represented by
-two sampled frames (3.4 s of keyframe credit across 331 s). Every shot now has a
-description, so no interval is `missing`; the answer contract still reports
-`partial` because it does not claim full-frame vision.
+three sampled frames (5.0 s of keyframe credit across 331 s). Every shot now has
+descriptions at fixed and motion-peak positions, so no interval is `missing`;
+the answer contract still reports `partial` because it does not claim full-frame
+vision.
 
 ## Cross-modal fusion
 
@@ -71,8 +73,9 @@ failure.
   the timeline.
 - OCR coverage is 3.7% with 8 frames per shot; many frames have no text. Absence
   of OCR is not proof that no text appeared.
-- Visual coverage is two frames per shot, not every frame. It removes `missing`
-  intervals but does not capture all motion between samples.
+- Visual coverage is two fixed frames plus one motion peak per shot, not every
+  frame. It removes `missing` intervals but does not capture all motion between
+  samples.
 - One run, one video. A meeting corpus (AMI video) would test multi-speaker
   turn-taking; the AMI study here is audio-only.
 - No human labels were collected for this video.

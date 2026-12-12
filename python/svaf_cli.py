@@ -11,6 +11,7 @@ Usage:
   python svaf_cli.py ingest <url-or-path> [--output-dir DIR] [--skip-vision] [--force]
   python svaf_cli.py ingest-v2 <source> [--profile fast|balanced|max] [--vision-replay FILE]
   python svaf_cli.py vision-manifest <source> [--output-dir DIR] [--frames-per-shot N]
+  python svaf_cli.py motion-manifest <source> [--output-dir DIR] [--per-shot N]
   python svaf_cli.py vision-apply <index.svaf> <replay.json>
   python svaf_cli.py ocr-densify <index.svaf> <video> [--frames 8]
   python svaf_cli.py answer <index> <12:35> [--window-ms 5000] [--question TEXT]
@@ -494,6 +495,21 @@ def cmd_vision_apply(args) -> int:
     return 0
 
 
+def cmd_motion_manifest(args) -> int:
+    from svaf_converter import DEFAULT_OUTPUT_DIR
+    from svaf_motion import manifest_for_path
+
+    output_dir = args.output_dir or DEFAULT_OUTPUT_DIR
+    manifest = manifest_for_path(
+        args.input, output_dir, per_shot=args.per_shot, fps=args.fps
+    )
+    _emit({
+        "status": "success",
+        "manifest_path": str(manifest),
+    }, args.pretty)
+    return 0
+
+
 def cmd_ocr_densify(args) -> int:
     from svaf_ocr_densify import densify
 
@@ -664,6 +680,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("index")
     sp.add_argument("replay")
     sp.set_defaults(func=cmd_vision_apply)
+
+    sp = sub.add_parser("motion-manifest")
+    sp.add_argument("input")
+    sp.add_argument("--output-dir", default=None)
+    sp.add_argument("--per-shot", type=int, default=1)
+    sp.add_argument("--fps", type=float, default=2.0)
+    sp.set_defaults(func=cmd_motion_manifest)
 
     sp = sub.add_parser("ocr-densify")
     sp.add_argument("index")

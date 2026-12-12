@@ -15,7 +15,7 @@ of a timestamped answer. It now:
 
 - includes up to five distinct non-speech AudioSet labels from the window
   (`Gunshot, gunfire`, `Music`, `Siren`, `Vehicle`, ...), each with evidence;
-- includes up to eight OCR lines, ranked by distance and then by line length so
+- includes up to 24 OCR lines, ranked by distance and then by line length so
   a useful label is not lost to short HUD numbers;
 - keeps the existing speech/visual/OCR claims and citations.
 

@@ -17,7 +17,7 @@
   ten human-labeled ESC-50 clips scored 10/10 top-5. See
   `docs/SOUND-BENCHMARK.md` and `docs/SOUND-INDEPENDENT.md`.
 - Cross-modal fusion: a timestamped answer now bundles speech, visual, OCR and
-  non-speech sound (up to eight OCR lines and five AudioSet labels) with
+  non-speech sound (up to 24 OCR lines and five AudioSet labels) with
   citations. A 10-question, 40-fact benchmark requires all four channels in one
   answer and scores **10/10 answers, 40/40 channel facts**. On a second,
   different genre — a 5:31 narrated NASA explainer — the same harness scores
@@ -25,9 +25,10 @@
   `docs/SECOND-VIDEO-TEST.md`; the full timeline read is
   `docs/CURRENT-VIDEO-READ.md`.
 - Current-video depth: `ocr-densify` replaces OCR with 8 frames/shot (NASA:
-  88→191 text observations, 0.9%→3.7% coverage), the NASA index has two agent
-  descriptions per shot (102 frames, no `missing` visual intervals), and the
-  game video has 160 shot frames plus 20 curated keyframes (0 missing). Full
+  88→191 text observations, 0.9%→3.7%; GTA: 229→2,193, 1.0%→4.1%), the NASA
+  index has two fixed descriptions plus a motion peak per shot (153 frames, no
+  `missing` visual intervals), and the game video has 160 shot frames + 148
+  motion peaks + 20 curated keyframes (328 descriptions, 0 missing). Full
   reads: `docs/CURRENT-VIDEO-READ.md`, `docs/GAME-VIDEO-READ.md`.
 - Agent vision applied to an existing index (`vision-apply`), with idempotent
   replacement of prior agent observations and honest visual coverage.
@@ -38,8 +39,8 @@
 - Direct YouTube test: a 15:25 GTA 6 video ingested to 160 shots / 2,365
   words / 547 claims; DeepSeek answered 12/12 questions with timestamps from
   the SVAF block alone, then described all 160 shot frames plus 20 curated
-  keyframes applied with `vision-apply` (500 entities / 1,237 relations /
-  1,077 claims after vision). See `docs/GAME-VIDEO-READ.md`.
+  keyframes applied with `vision-apply` (500 entities / 2,235 relations /
+  1,122 claims after vision). See `docs/GAME-VIDEO-READ.md`.
   See `docs/YOUTUBE-TEST-2026-12-12.md`.
 - Eight-meeting AMI study: four tuning meetings mean **17.1% DER**; four
   untouched held-out meetings mean **14.6% DER**.

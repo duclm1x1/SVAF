@@ -17,14 +17,15 @@ No vision replay was applied; the model test used ASR + OCR + graph facts.
 
 ## Visual layer
 
-The downloaded video was sampled once per shot (160 frames) plus the original
-20 curated keyframes at 5 s to 15:00. The current DeepSeek model read each frame
-and wrote descriptions/tags/on-screen text; these were applied to the existing
-index with `vision-apply`:
+The downloaded video was sampled once per shot (160 frames), plus 148
+motion-peak frames and the original 20 curated keyframes. The current DeepSeek
+model read each frame and wrote descriptions/tags/on-screen text; these were
+applied to the existing index with `vision-apply`, then OCR was densified:
 
-- 180 visual observations, model `deepseek-v4.1-vision` (agent replay)
-- visual coverage: 160 intervals `partial`, 5.9 s sampled, **0 missing**
-- graph rebuilt: 500 entities, 1,237 relations, 1,077 claims, 37 summaries
+- 328 visual observations, model `deepseek-v4.1-vision` (agent replay)
+- visual coverage: 160 intervals `partial`, 10.8 s sampled, **0 missing**
+- OCR: 2,193 observations, 4.1% coverage (8 frames/shot)
+- graph rebuilt: 500 entities, 2,235 relations, 1,122 claims, 37 summaries
 - `verify_graph`: ok
 
 The 20 curated keyframes are kept because they carry the visual benchmark

@@ -9,14 +9,14 @@ sampled highlight reel.
 | Layer | Coverage |
 |---|---|
 | Speech | 879 ASR words, **1.00** |
-| Visual | 51 descriptions, one per shot, **no `missing` intervals** |
+| Visual | 153 descriptions (2 fixed + 1 motion peak per shot), **no `missing` intervals** |
 | OCR | 191 observations, **3.7%** sampled (8 frames/shot) |
 | Sound | 35 PANNs events, **1.00** audio coverage |
-| Graph | 173 entities, 283 relations, 304 claims, 27 summaries |
+| Graph | 204 entities, 331 relations, 304 claims, 27 summaries |
 
-Visual coverage is two keyframes per shot; it is complete at the shot level, not
-frame-by-frame. Answers therefore stay `partial` in wall-clock coverage even
-when every channel is present.
+Visual coverage is two fixed keyframes plus one motion peak per shot; it is
+complete at the shot level, not frame-by-frame. Answers therefore stay `partial`
+in wall-clock coverage even when every channel is present.
 
 ## The read
 
@@ -89,9 +89,9 @@ low Earth orbit; the Artemis logo closes the video.
 
 - The index supports a coherent whole-video read across **speech, visual, OCR
   and sound**, with timestamps for every claim.
-- Completing two frames per shot removed all `missing` visual intervals; the
-  graph rebuilt cleanly after pruning stale entities. OCR density rose from
-  0.9% to 3.7% with 8 frames per shot.
+- Completing two fixed frames plus a motion peak per shot removed all `missing`
+  visual intervals; the graph rebuilt cleanly after pruning stale entities. OCR
+  density rose from 0.9% to 3.7% with 8 frames per shot.
 - The read is grounded in the video, not external knowledge: every section
   above has a corresponding claim or observation in the index.
 
@@ -99,8 +99,8 @@ low Earth orbit; the Artemis logo closes the video.
 
 - OCR is sampled and noisy; absence of text in a shot is not proof no text
   appeared.
-- Visual coverage is two frames per shot, not every frame. It does not capture
-  all motion between samples.
+- Visual coverage is two fixed frames plus one motion peak per shot, not every
+  frame. It does not capture all motion between samples.
 - ASR has errors (`jet-sint`, `undoch`, `pre -staging`) that are preserved in
   the index rather than silently corrected.
 - PANNs labels include false positives (`Drip`, `Chopping (food)`, `Artillery

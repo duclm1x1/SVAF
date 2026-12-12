@@ -13,7 +13,7 @@ Released locally on 2026-12-12. No remote push was performed.
 - **Direct YouTube test**: 15:25 video ingested to 160 shots / 2,365 words /
   547 claims; DeepSeek answered 12/12 questions with timestamps from the SVAF
   block alone, then described all 160 shot frames plus 20 curated keyframes
-  applied with `vision-apply` (500 entities / 1,237 relations / 1,077 claims).
+  applied with `vision-apply` (500 entities / 2,235 relations / 1,122 claims).
 - **Sound understanding**: opt-in PANNs AudioSet tracks detect gunfire, music,
   sirens, vehicles and alarms; 386 events on the 15-minute game video, 10/10
   on a time-pinned retrieval check, and 10/10 top-5 on human-labeled ESC-50
@@ -30,9 +30,10 @@ Released locally on 2026-12-12. No remote push was performed.
   Visual benchmark: 20/20 cited answers, MRR 0.65, against manually authored
   frame labels; frame inspection resolved Q12/Q17; Claude and Gemini score
   19/20 each; the user confirmed all 20 labels on 2026-12-12.
-- **Current-video depth**: the NASA explainer has two agent frames per shot
-  (102 frames, no missing visual intervals) and OCR densified to 3.7%; the
-  GTA video has 160 shot frames plus 20 curated keyframes (0 missing). Full
+- **Current-video depth**: the NASA explainer has two fixed frames plus a motion
+  peak per shot (153 frames, no missing visual intervals) and OCR densified to
+  3.7%; the GTA video has 160 shot frames + 148 motion peaks + 20 curated
+  keyframes (328 descriptions, 0 missing) and OCR densified to 4.1%. Full
   reads: `docs/CURRENT-VIDEO-READ.md`, `docs/GAME-VIDEO-READ.md`.
 - **Eight-meeting AMI study**: four tuning meetings 17.1% mean DER; four
   untouched held-out meetings **14.6% mean DER**.
@@ -41,7 +42,7 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Verification
 
-- `pytest -q` → 175 passed (final run)
+- `pytest -q` → 176 passed (final run)
 - `compileall` → exit 0
 - Local tag: `v2.1.0`
 
