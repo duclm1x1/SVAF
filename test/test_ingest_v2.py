@@ -182,8 +182,13 @@ def test_max_profile_assigns_speaker(tmp_path, monkeypatch):
         assert store.observations(modality="speech")[0]["payload"]["speaker"] == (
             "SPEAKER_00"
         )
+        speaker_obs = store.observations(modality="speaker")
+        assert len(speaker_obs) == 1
+        assert speaker_obs[0]["kind"] == "turn"
+        assert speaker_obs[0]["payload"]["speaker"] == "SPEAKER_00"
     assert result["speaker_extractor"] == "speechbrain-ecapa"
     assert result["speakers"] == 1
+    assert result["speaker_turns"] == 1
     assert result["coverage"]["speaker"]["ratio"] == 1.0
 
 

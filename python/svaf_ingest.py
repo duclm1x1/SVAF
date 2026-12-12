@@ -175,7 +175,7 @@ def _ingest_speech(
     overlap_ms: int,
     asr_mode: str | None,
     warnings: list[str],
-) -> tuple[list[dict], str, str, str | None, str | None, str | None, int]:
+) -> tuple[list[dict], str, str, str | None, str | None, str | None, int, int]:
     words: list[dict] = []
     turns: list[dict] = []
     speaker_extractor = None
@@ -222,6 +222,28 @@ def _ingest_speech(
         speaker_reason = "diarization is enabled only in the max profile"
 
     starts = [item[0] for item in interval_ids]
+    for turn in turns:
+        store.add_observation(
+            None,
+            media_id=store.media_id, run_id=run,
+            raw_t_start_ms=turn["t_start_ms"],
+            raw_t_end_ms=turn["t_end_ms"],
+            modality="speaker", kind="turn",
+            payload={"speaker": turn["speaker"]},
+            confidence=0.7,
+            confidence_kind=(
+                "model_score" if speaker_extractor == "pyannote"
+                else "heuristic"
+            ),
+            extractor=speaker_extractor or "diarization",
+            extractor_version="1",
+            model=speaker_model,
+            time_precision="range",
+            evidence=[EvidenceRef(
+                modality="speaker", t_start_ms=turn["t_start_ms"],
+                t_end_ms=turn["t_end_ms"],
+            )],
+        )
     for word in words:
         start, end = word["t_start_ms"], word["t_end_ms"]
         store.add_observation(
@@ -243,7 +265,7 @@ def _ingest_speech(
         )
     return (
         words, status, speaker_status, speaker_reason,
-        speaker_extractor, speaker_model, speakers,
+        speaker_extractor, speaker_model, speakers, len(turns),
     )
 
 
@@ -500,7 +522,7 @@ def ingest_v2(
         # ── Speech + speakers ────────────────────────────────────────────
         (
             words, asr_status, speaker_status, speaker_reason,
-            speaker_extractor, speaker_model, speakers,
+            speaker_extractor, speaker_model, speakers, speaker_turns,
         ) = _ingest_speech(
             store, run, src_path, interval_ids,
             profile=profile, asr_model=asr_model,
@@ -529,6 +551,7 @@ def ingest_v2(
         store.add_coverage_segment(
             run_id=run, layer="speaker", t_start_ms=0, t_end_ms=duration,
             status=speaker_status, reason=speaker_reason,
+            observations_n=speaker_turns,
             extractor=None if speaker_status == "skipped" else speaker_extractor,
         )
 
@@ -833,6 +856,7 @@ def ingest_v2(
             "speaker_extractor": speaker_extractor,
             "speaker_model": speaker_model,
             "speakers": speakers,
+            "speaker_turns": speaker_turns,
             "projection": "ok" if json_path else "failed",
             "counts": store.counts(),
             "coverage": store.coverage_summary(),

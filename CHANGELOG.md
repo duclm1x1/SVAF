@@ -46,8 +46,8 @@
   writes; the 10k-segment scale test now uses it instead of 10k commits.
 - Added open speaker diarization (`svaf_diarize.py`): pyannote when `HF_TOKEN`
   is set, otherwise SpeechBrain ECAPA embeddings + VAD windows + agglomerative
-  clustering. `max` now records the chosen extractor/model and real speaker
-  turns without a Hugging Face token.
+  clustering. `max` now persists speaker turns as observations with evidence,
+  plus the chosen extractor/model on coverage and the result.
 - Verified real two-voice diarization: **2 speakers, 8 turns, 46 words, speaker
   coverage 1.0** (`speechbrain-ecapa`); a single-voice clip stays at one
   speaker.
