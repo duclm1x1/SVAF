@@ -1120,14 +1120,9 @@ class SVAFStore:
 
     @staticmethod
     def canonical_name(value: str) -> str:
-        import re
-        import unicodedata
+        from svaf_text import canonical_name
 
-        text = unicodedata.normalize("NFC", str(value)).casefold().strip()
-        text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
-        text = re.sub(r"[,;:]+", " ", text)
-        text = re.sub(r"\s+", " ", text)
-        return text.strip(" .,:;!?\"'()[]{}")
+        return canonical_name(value)
 
     def add_event(
         self,

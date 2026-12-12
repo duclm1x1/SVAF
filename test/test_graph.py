@@ -40,6 +40,7 @@ def test_canonicalize_numbers_and_names():
     assert canonicalize_text("two thousand") == "2000"
     assert canonicalize_text("Twenty Five") == "25"
     assert SVAFStore.canonical_name("The  Launch, Plan") == "the launch plan"
+    assert SVAFStore.canonical_name("two thousand") == "2000"
 
 
 def test_build_graph_has_evidence_and_no_orphans(tmp_path):
