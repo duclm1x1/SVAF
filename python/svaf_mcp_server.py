@@ -23,16 +23,18 @@ Env vars:
 
 import contextlib
 import asyncio
+import base64
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
+from mcp.types import ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
 _HERE = Path(__file__).resolve().parent
@@ -56,12 +58,14 @@ VISION_MODEL = os.environ.get("SVAF_VISION_MODEL", "claude-haiku-4-5-20251001")
 
 mcp = MCPServer(
     "svaf_mcp",
-    version="1.0.1",
+    version="2.1.0",
     subscriptions=False,
     instructions=(
-        "SVAF MCP turns any video URL or local file into a compact, "
-        "AI-queryable semantic document. Use svaf_ingest_video first to convert "
-        "a video, then use the other tools to search, seek, or summarize its content."
+        "SVAF turns video into a cited v2 evidence index. Call `svaf_ingest` "
+        "to build an index, then `svaf_read` for a compact context block any "
+        "LLM can use. Use `svaf_query_video`, `svaf_answer`, `svaf_zoom_video` "
+        "and `svaf_verify_video` for focused follow-ups; `svaf_coverage` shows "
+        "what the index does not know."
     ),
 )
 
@@ -95,8 +99,210 @@ def _load_svaf(path_or_url: str) -> tuple[dict, Path]:
 
     raise FileNotFoundError(
         f"No SVAF file found for '{path_or_url}'. "
-        "Run svaf_ingest_video first to convert this video."
+        "Run svaf_ingest first to convert this video."
     )
+
+
+@contextlib.contextmanager
+def _open_store(path_or_url: str):
+    """Open a v2 store from .svaf, .svaf.json, or a cached source.
+
+    A v1 projection without a sibling v2 index is imported into a temporary
+    database, so every tool accepts either format.
+    """
+    from svaf_store import SVAFStore
+
+    path = Path(path_or_url)
+    cleanup_dir: Path | None = None
+    if path.suffix == ".svaf" and path.exists():
+        store = SVAFStore.open(path)
+    elif path.name.endswith(".svaf.json") and path.exists():
+        sibling = path.with_suffix("")
+        if sibling.is_file():
+            store = SVAFStore.open(sibling)
+        else:
+            cleanup_dir = Path(tempfile.mkdtemp(prefix="svaf_v1_"))
+            from svaf_v1_compat import import_v1
+
+            store = import_v1(path, cleanup_dir / "index.svaf")
+    else:
+        cached = _url_to_cache_path(path_or_url)
+        if cached is None:
+            raise FileNotFoundError(
+                f"No SVAF index found for '{path_or_url}'. "
+                "Run svaf_ingest first."
+            )
+        sibling = cached.with_suffix("")
+        if sibling.is_file():
+            store = SVAFStore.open(sibling)
+        else:
+            cleanup_dir = Path(tempfile.mkdtemp(prefix="svaf_v1_"))
+            from svaf_v1_compat import import_v1
+
+            store = import_v1(cached, cleanup_dir / "index.svaf")
+    try:
+        yield store
+    finally:
+        store.close()
+        if cleanup_dir is not None:
+            shutil.rmtree(cleanup_dir, ignore_errors=True)
+
+
+@mcp.tool(
+    name="svaf_ingest",
+    annotations=ToolAnnotations(
+        title="Ingest Video to SVAF",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def svaf_ingest(
+    input: Annotated[
+        str,
+        Field(min_length=3, description="Video URL or local file path."),
+    ],
+    output_dir: Annotated[
+        Optional[str],
+        Field(description="Output directory. Defaults to the SVAF cache dir."),
+    ] = None,
+    profile: Annotated[
+        Literal["fast", "balanced", "max"],
+        Field(description="fast, balanced (audio events), or max (diarization)."),
+    ] = "balanced",
+    sound: Annotated[
+        bool,
+        Field(description="Add PANNs AudioSet sound-event tracks (slow)."),
+    ] = False,
+    asr_mode: Annotated[
+        Literal["local", "api", "auto"],
+        Field(description="local faster-whisper, API, or auto fallback."),
+    ] = "local",
+    vision_replay: Annotated[
+        Optional[str],
+        Field(description="Optional agent vision replay JSON path."),
+    ] = None,
+) -> str:
+    """Ingest a video into the canonical v2 index (.svaf + v1 projection).
+
+    This is the one ingest tool every client should call. It returns the v2
+    index path, the v1 projection path, counts and coverage.
+    """
+    from svaf_ingest import ingest_v2
+
+    result = await asyncio.to_thread(
+        ingest_v2,
+        input,
+        output_dir or str(SVAF_DIR),
+        profile=profile,
+        sound=sound,
+        asr_mode=asr_mode,
+        vision_replay=vision_replay,
+    )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_read",
+    annotations=ToolAnnotations(
+        title="Read SVAF Video Context",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_read(
+    index: Annotated[
+        str,
+        Field(min_length=1, description=".svaf, .svaf.json, or a cached source."),
+    ],
+    question: Annotated[
+        Optional[str],
+        Field(description="Optional question. Omit for a video digest."),
+    ] = None,
+    at: Annotated[
+        Optional[str],
+        Field(description="Optional timestamp: 12:35, 00:12:35.250 or ms."),
+    ] = None,
+    token_budget: Annotated[
+        int,
+        Field(ge=500, le=64000, description="Approximate token budget."),
+    ] = 6000,
+) -> str:
+    """Return one compact, cited `<video_content>` block for any LLM.
+
+    Use this as the default tool for chat models. It includes metadata,
+    coverage, cited facts (when a question is given) or a timeline, and gaps.
+    """
+    from svaf_context import build_context
+
+    with _open_store(index) as store:
+        result = build_context(
+            store, question=question, at=at, token_budget=token_budget
+        )
+    return result["content"]
+
+
+@mcp.tool(
+    name="svaf_answer",
+    annotations=ToolAnnotations(
+        title="Answer at Timestamp",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_answer(
+    index: Annotated[
+        str,
+        Field(min_length=1, description=".svaf, .svaf.json, or a cached source."),
+    ],
+    at: Annotated[str, Field(description="Timestamp: 12:35 or milliseconds.")],
+    window_ms: Annotated[int, Field(ge=0, le=600000)] = 5000,
+    question: Annotated[
+        Optional[str],
+        Field(description="Optional question to focus the answer."),
+    ] = None,
+) -> str:
+    """Deterministic, cited answer around one timestamp."""
+    from svaf_answer import answer_at
+
+    with _open_store(index) as store:
+        result = answer_at(
+            store.db_path, at, window_ms=window_ms, question=question
+        )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_coverage",
+    annotations=ToolAnnotations(
+        title="SVAF Coverage and Gaps",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_coverage(
+    index: Annotated[
+        str,
+        Field(min_length=1, description=".svaf, .svaf.json, or a cached source."),
+    ],
+) -> str:
+    """Return per-layer coverage plus explicit missing/error gaps."""
+    with _open_store(index) as store:
+        result = {
+            "coverage": store.coverage_summary(),
+            "gaps": {
+                layer: store.coverage_gaps(layer)["gaps"]
+                for layer in ("speech", "text", "visual", "audio", "speaker")
+            },
+        }
+    return json.dumps(result, ensure_ascii=False)
 
 
 def _format_event(evt: dict, index: int) -> str:
@@ -311,6 +517,7 @@ async def svaf_ingest_video(
         idempotent_hint=True,
         open_world_hint=True,
     ),
+    structured_output=False,
 )
 async def svaf_vision_manifest(
     input: Annotated[
@@ -332,7 +539,20 @@ async def svaf_vision_manifest(
             description="Frames to request per shot (default: 1).",
         ),
     ] = 1,
-) -> str:
+    inline_images: Annotated[
+        bool,
+        Field(
+            description=(
+                "Return the JPEG frames as MCP image content blocks instead "
+                "of only local paths. Use this for hosted chat models."
+            ),
+        ),
+    ] = False,
+    max_inline_images: Annotated[
+        int,
+        Field(ge=1, le=24, description="Maximum images to inline."),
+    ] = 12,
+) -> Any:
     """Write an agent-facing vision manifest: one JPEG per shot plus timestamps.
 
     The calling AI agent reads the listed frames with its own vision model and
@@ -361,13 +581,37 @@ async def svaf_vision_manifest(
             duration_ms=duration,
             frames_per_shot=frames_per_shot,
         )
-        return json.dumps({
+        payload = {
             "status": "success",
             "manifest_path": str(manifest),
             "duration_ms": duration,
             "shots": len(shots),
             "frames": len(shots) * frames_per_shot,
-        }, ensure_ascii=False)
+            "response_schema": {
+                "model": "string",
+                "frames": [{
+                    "t_ms": 0,
+                    "description": "string",
+                    "tags": ["string"],
+                    "onscreen_text": ["string"],
+                    "motion_intensity": 0.0,
+                }],
+            },
+        }
+        if not inline_images:
+            return json.dumps(payload, ensure_ascii=False)
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        content = [TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
+        for frame in data.get("frames", [])[:max_inline_images]:
+            frame_path = Path(frame["path"])
+            if not frame_path.is_file():
+                continue
+            content.append(ImageContent(
+                type="image",
+                data=base64.b64encode(frame_path.read_bytes()).decode("ascii"),
+                mime_type="image/jpeg",
+            ))
+        return content
     finally:
         if is_temp:
             parent = os.path.dirname(src_path)
@@ -391,15 +635,18 @@ async def svaf_ingest_agent_vision(
         Field(min_length=3, description="Video URL or local file path to ingest."),
     ],
     replay_path: Annotated[
-        str,
+        Optional[str],
         Field(
-            min_length=1,
             description=(
                 "Path to the agent-written vision replay JSON: "
                 "{frames:[{t_ms, description, tags, onscreen_text, motion_intensity}]}."
             ),
         ),
-    ],
+    ] = None,
+    replay: Annotated[
+        Optional[dict],
+        Field(description="Inline replay object; alternative to replay_path."),
+    ] = None,
     profile: Annotated[
         Literal["fast", "balanced", "max"],
         Field(description="Ingest profile. max also attempts diarization."),
@@ -421,14 +668,73 @@ async def svaf_ingest_agent_vision(
     """
     from svaf_ingest import ingest_v2
 
-    result = await asyncio.to_thread(
-        ingest_v2,
-        input,
-        output_dir or str(SVAF_DIR),
-        profile=profile,
-        vision_replay=replay_path,
-        asr_mode=asr_mode,
-    )
+    if replay is not None and replay_path is None:
+        fd, temp_name = tempfile.mkstemp(suffix=".vision.json")
+        os.close(fd)
+        replay_path = temp_name
+        Path(temp_name).write_text(
+            json.dumps(replay, ensure_ascii=False), encoding="utf-8"
+        )
+    if not replay_path:
+        raise ValueError("provide replay_path or replay")
+    try:
+        result = await asyncio.to_thread(
+            ingest_v2,
+            input,
+            output_dir or str(SVAF_DIR),
+            profile=profile,
+            vision_replay=replay_path,
+            asr_mode=asr_mode,
+        )
+    finally:
+        if replay is not None:
+            Path(replay_path).unlink(missing_ok=True)
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_apply_vision",
+    annotations=ToolAnnotations(
+        title="Apply Agent Vision to an Existing Index",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_apply_vision(
+    index: Annotated[
+        str,
+        Field(min_length=1, description=".svaf, .svaf.json, or a cached source."),
+    ],
+    replay_path: Annotated[
+        Optional[str],
+        Field(description="Path to a vision replay JSON."),
+    ] = None,
+    replay: Annotated[
+        Optional[dict],
+        Field(description="Inline replay object; alternative to replay_path."),
+    ] = None,
+) -> str:
+    """Apply agent-provided frame descriptions to an existing v2 index."""
+    from svaf_agent_vision import apply_vision_replay
+
+    if replay is None and not replay_path:
+        raise ValueError("provide replay_path or replay")
+    temp_path = None
+    if replay is not None:
+        fd, temp_path = tempfile.mkstemp(suffix=".vision.json")
+        os.close(fd)
+        Path(temp_path).write_text(
+            json.dumps(replay, ensure_ascii=False), encoding="utf-8"
+        )
+        replay_path = temp_path
+    try:
+        with _open_store(index) as store:
+            result = apply_vision_replay(store, replay_path)
+    finally:
+        if temp_path:
+            Path(temp_path).unlink(missing_ok=True)
     return json.dumps(result, ensure_ascii=False)
 
 
@@ -445,7 +751,7 @@ async def svaf_ingest_agent_vision(
 async def svaf_query_video(
     svaf_path: Annotated[
         str,
-        Field(min_length=1, description="Path to a v2 .svaf index."),
+        Field(min_length=1, description="SVAF index: .svaf, .svaf.json, or a cached source."),
     ],
     question: Annotated[
         str,
@@ -462,13 +768,11 @@ async def svaf_query_video(
     from svaf_query import query
     from svaf_store import SVAFStore
 
-    store = SVAFStore.open(svaf_path)
-    try:
+    with _open_store(svaf_path) as store:
+
         result = query(
             store, question, at=at, window_ms=window_ms, top_k=top_k
         )
-    finally:
-        store.close()
     return json.dumps(result, ensure_ascii=False)
 
 
@@ -496,15 +800,13 @@ async def svaf_zoom_video(
     from svaf_query import zoom
     from svaf_store import SVAFStore
 
-    store = SVAFStore.open(svaf_path)
-    try:
+    with _open_store(svaf_path) as store:
+
         result = zoom(
             store, at, window_ms=window_ms,
             layers=layers.split(",") if layers else None,
             max_items=max_items,
         )
-    finally:
-        store.close()
     return json.dumps(result, ensure_ascii=False)
 
 
@@ -528,15 +830,12 @@ async def svaf_verify_video(
     from svaf_query import verify_claim
     from svaf_store import SVAFStore
 
-    store = SVAFStore.open(svaf_path)
-    try:
+    with _open_store(svaf_path) as store:
         answer = answer_at(store.db_path, at, window_ms=window_ms)
         checks = [
             {"claim": claim, "verification": verify_claim(store, claim)}
             for claim in answer["claims"]
         ]
-    finally:
-        store.close()
     return json.dumps({
         "status": answer["status"],
         "at_ms": answer["at_ms"],
@@ -565,11 +864,9 @@ async def svaf_clip_video(
     from svaf_query import clip
     from svaf_store import SVAFStore
 
-    store = SVAFStore.open(svaf_path)
-    try:
+    with _open_store(svaf_path) as store:
+
         result = clip(store, start, end, output)
-    finally:
-        store.close()
     return json.dumps(result, ensure_ascii=False)
 
 
@@ -1015,10 +1312,31 @@ async def svaf_list_cached() -> str:
         str: JSON list of cached SVAF files with metadata.
     """
     try:
-        files = sorted(SVAF_DIR.glob("*.svaf.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+        files = sorted(
+            set(SVAF_DIR.glob("*.svaf")) | set(SVAF_DIR.glob("*.svaf.json")),
+            key=lambda f: f.stat().st_mtime,
+            reverse=True,
+        )
         results = []
         for f in files:
             try:
+                if f.suffix == ".svaf":
+                    from svaf_store import SVAFStore
+
+                    with SVAFStore.open(f) as store:
+                        media = store.media or {}
+                        results.append({
+                            "svaf_path": str(f),
+                            "filename": f.name,
+                            "source_input": media.get("path", "?"),
+                            "duration": _ms_to_str(
+                                int(media.get("duration_ms") or 0)
+                            ),
+                            "scenes": store.counts().get("intervals", 0),
+                            "format": "v2",
+                            "coverage": store.coverage_summary(),
+                        })
+                    continue
                 doc = json.loads(f.read_text(encoding="utf-8"))
                 src = doc.get("source", {})
                 mf = doc.get("manifest", {})
@@ -1034,6 +1352,7 @@ async def svaf_list_cached() -> str:
                     "has_transcript": mf.get("has_speech", False),
                     "has_visual": mf.get("has_visual_descriptions", False),
                     "language": mf.get("language_detected", "unknown"),
+                    "format": "v1",
                 })
             except Exception:
                 results.append({"svaf_path": str(f), "error": "failed to parse"})
@@ -1048,6 +1367,30 @@ async def svaf_list_cached() -> str:
 
 # ─── Entry point ───────────────────────────────────────────────────────────────
 
+class _BearerAuthMiddleware:
+    """Require ``Authorization: Bearer $SVAF_MCP_TOKEN`` on HTTP requests."""
+
+    def __init__(self, app, token: str):
+        self.app = app
+        self.token = token
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            from starlette.datastructures import Headers
+            from starlette.responses import JSONResponse
+
+            headers = Headers(scope=scope)
+            if headers.get("authorization") != f"Bearer {self.token}":
+                response = JSONResponse(
+                    {"error": "unauthorized"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def _http_port() -> int:
     argv = sys.argv
     if "--port" in argv:
@@ -1058,12 +1401,35 @@ def _http_port() -> int:
     return int(os.environ.get("SVAF_MCP_PORT", "8090"))
 
 
-if __name__ == "__main__":
+def main() -> None:
     transport = os.environ.get("SVAF_MCP_TRANSPORT", "stdio").lower()
     if "--http" in sys.argv or transport in ("http", "streamable-http"):
+        import uvicorn
+
         port = _http_port()
         host = os.environ.get("SVAF_MCP_HOST", "127.0.0.1")
-        print(f"[SVAF MCP] Starting HTTP server on {host}:{port}", file=sys.stderr)
-        mcp.run(transport="streamable-http", host=host, port=port)
+        token = os.environ.get("SVAF_MCP_TOKEN", "").strip()
+        if (
+            host not in ("127.0.0.1", "localhost", "::1")
+            and not token
+            and os.environ.get("SVAF_MCP_ALLOW_INSECURE") != "1"
+        ):
+            raise SystemExit(
+                "Refusing non-loopback HTTP without SVAF_MCP_TOKEN. "
+                "Set a token or SVAF_MCP_ALLOW_INSECURE=1 for trusted networks."
+            )
+        app = mcp.streamable_http_app(host=host)
+        if token:
+            app.add_middleware(_BearerAuthMiddleware, token=token)
+        print(
+            f"[SVAF MCP] HTTP on http://{host}:{port}/mcp "
+            f"({'bearer auth' if token else 'no auth, loopback only'})",
+            file=sys.stderr,
+        )
+        uvicorn.run(app, host=host, port=port, log_level="info")
     else:
         mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

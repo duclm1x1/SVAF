@@ -31,6 +31,10 @@ def test_lists_flat_tool_schemas():
     names = {tool.name for tool in tools}
 
     assert names == {
+        "svaf_ingest",
+        "svaf_read",
+        "svaf_answer",
+        "svaf_coverage",
         "svaf_ingest_video",
         "svaf_summarize_video",
         "svaf_search_video",
@@ -40,6 +44,7 @@ def test_lists_flat_tool_schemas():
         "svaf_list_cached",
         "svaf_vision_manifest",
         "svaf_ingest_agent_vision",
+        "svaf_apply_vision",
         "svaf_query_video",
         "svaf_zoom_video",
         "svaf_verify_video",
@@ -63,9 +68,10 @@ def test_lists_flat_tool_schemas():
     assert by_name["svaf_ingest_video"].input_schema["required"] == ["input"]
     assert set(by_name["svaf_vision_manifest"].input_schema["properties"]) == {
         "input", "output_dir", "frames_per_shot",
+        "inline_images", "max_inline_images",
     }
     assert set(by_name["svaf_ingest_agent_vision"].input_schema["properties"]) == {
-        "input", "replay_path", "profile", "output_dir", "asr_mode",
+        "input", "replay_path", "replay", "profile", "output_dir", "asr_mode",
     }
     assert set(by_name["svaf_query_video"].input_schema["properties"]) == {
         "svaf_path", "question", "at", "window_ms", "top_k",

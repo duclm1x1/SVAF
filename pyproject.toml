@@ -1,0 +1,95 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "svaf"
+version = "2.1.0"
+description = "Semantic Video Abstraction Format: a cited, model-agnostic video evidence index for LLMs"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "duclm1x1" }]
+keywords = ["video", "mcp", "llm", "rag", "whisper", "ocr", "video-understanding"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+]
+dependencies = [
+  "ffmpeg-python>=0.2.0",
+  "faster-whisper>=1.0.0",
+  "Pillow>=10.0.0",
+  "opencv-python-headless>=4.8.0",
+  "rapidocr>=3.0.0,<4",
+  "onnxruntime>=1.17.0",
+  "yt-dlp>=2024.11.0",
+  "anthropic>=0.40.0",
+  "httpx>=0.27.0",
+  "requests>=2.31.0",
+  "scenedetect>=0.6.4",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp[cli]>=2.0,<3", "pydantic>=2.0.0", "uvicorn>=0.30.0"]
+neural = ["sentence-transformers>=3.0.0"]
+sound = ["panns-inference>=0.1.1", "soundfile>=0.12.0"]
+diarize = ["speechbrain>=1.0.0", "scikit-learn>=1.3.0", "soundfile>=0.12.0"]
+dev = ["pytest>=8.0.0"]
+all = [
+  "mcp[cli]>=2.0,<3",
+  "pydantic>=2.0.0",
+  "uvicorn>=0.30.0",
+  "sentence-transformers>=3.0.0",
+  "panns-inference>=0.1.1",
+  "soundfile>=0.12.0",
+  "speechbrain>=1.0.0",
+  "scikit-learn>=1.3.0",
+  "pytest>=8.0.0",
+]
+
+[project.scripts]
+svaf = "svaf_cli:main"
+svaf-mcp = "svaf_mcp_server:main"
+svaf-schemas = "svaf_export_schemas:main"
+
+[tool.setuptools]
+package-dir = { "" = "python" }
+py-modules = [
+  "online_reader",
+  "svaf_agent_vision",
+  "svaf_answer",
+  "svaf_asr",
+  "svaf_cli",
+  "svaf_context",
+  "svaf_converter",
+  "svaf_der",
+  "svaf_diarize",
+  "svaf_diarize_bench",
+  "svaf_env",
+  "svaf_export_schemas",
+  "svaf_extract",
+  "svaf_fusion_bench",
+  "svaf_graph",
+  "svaf_graph_enrich",
+  "svaf_ingest",
+  "svaf_mcp_server",
+  "svaf_motion",
+  "svaf_ocr_densify",
+  "svaf_pipeline",
+  "svaf_query",
+  "svaf_read_bench",
+  "svaf_reader",
+  "svaf_sound",
+  "svaf_sound_bench",
+  "svaf_sound_esc50",
+  "svaf_store",
+  "svaf_text",
+  "svaf_v1_compat",
+  "svaf_vector",
+  "svaf_visual_agreement",
+  "svaf_visual_bench",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]

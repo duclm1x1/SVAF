@@ -3,6 +3,17 @@
 ## 2.1.0 — 2026-12-12
 
 ### Added
+- Productization: `pyproject.toml` wheel with `svaf`, `svaf-mcp`,
+  `svaf-schemas` scripts; Dockerfile + compose; bearer-token HTTP auth with
+  loopback/non-loopback guard; OpenAI and Gemini function schemas.
+- Unified MCP surface: `svaf_ingest` → `svaf_read`, plus `svaf_answer`,
+  `svaf_coverage` and `svaf_apply_vision`; every v2 tool accepts `.svaf`,
+  `.svaf.json` or a cached source.
+- Portable vision: `svaf_vision_manifest` can return inline MCP image content;
+  replay can be passed inline instead of a local path. MCP sampling remains
+  deprecated by MCP 2.x, so SVAF does not depend on it.
+- Three-genre one-call read benchmark (game, NASA explainer, NASA briefing):
+  **30/30, 100% timestamp citations**. See `docs/MULTIGENRE-BENCHMARK.md`.
 - Neural vector retrieval: `sentence-transformers`
   (`all-MiniLM-L6-v2`) behind the existing vector seam, fused with FTS5 via
   RRF. `SVAF_VECTOR=st` is the default when installed; `hash` and `off`

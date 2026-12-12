@@ -3,6 +3,10 @@
 This repository is a **Dive-Agent plugin** that simultaneously ships a **T4
 tool** surface and a **T1 skill**.
 
+> The plugin currently exposes the legacy v1 tools. For v2 indexes, coverage,
+> sound, fusion and the one-call `svaf_read` context, use the MCP server or CLI;
+> the plugin is a compatibility adapter, not the canonical v2 surface.
+
 | Contribution | Slot | What it adds |
 |---|---|---|
 | 8 tools | `dive.tools` | `svaf_ingest`, `svaf_summarize`, `svaf_search`, `svaf_seek`, `svaf_scenes`, `svaf_to_prompt`, `svaf_list`, `svaf_info` |

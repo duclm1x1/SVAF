@@ -1,0 +1,15 @@
+services:
+  svaf:
+    build: .
+    image: svaf:2.1.0
+    ports:
+      - "8090:8090"
+    environment:
+      SVAF_MCP_TOKEN: ${SVAF_MCP_TOKEN:?Set SVAF_MCP_TOKEN before starting}
+      SVAF_OUTPUT_DIR: /data
+      SVAF_MCP_TRANSPORT: http
+      SVAF_MCP_HOST: 0.0.0.0
+      SVAF_MCP_PORT: 8090
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

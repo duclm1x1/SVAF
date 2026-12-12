@@ -75,7 +75,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_reader.py` | Query interface: `seek`, `search`, `summarize`, `to_prompt` |
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
-| `python/svaf_mcp_server.py` | MCP server exposing 13 tools (MCP SDK 2.x) |
+| `python/svaf_mcp_server.py` | MCP server exposing 18 tools (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
 | `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |
@@ -83,6 +83,9 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_diarize.py` | Speaker diarization: pyannote or open SpeechBrain ECAPA |
 | `python/svaf_agent_vision.py` | Agent vision manifest/replay contract |
 | `python/svaf_answer.py` | Deterministic cited answer at a timestamp |
+| `python/svaf_context.py` | One-call token-budgeted `<video_content>` context |
+| `python/svaf_read_bench.py` | Three-genre one-call read benchmark |
+| `python/svaf_export_schemas.py` | OpenAI/Gemini function schemas from MCP tools |
 | `python/svaf_graph.py` | Phase 3 fusion: events, entities, relations, claims, summaries |
 | `python/svaf_graph_enrich.py` | Agent/LLM graph-enrichment replay contract |
 | `python/svaf_sound.py` | PANNs AudioSet sound-event detection |

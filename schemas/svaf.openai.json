@@ -1,0 +1,494 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_ingest",
+      "description": "Ingest a video into the canonical v2 index (.svaf + v1 projection).\n\nThis is the one ingest tool every client should call. It returns the v2\nindex path, the v1 projection path, counts and coverage.\n",
+      "parameters": {
+        "properties": {
+          "input": {
+            "description": "Video URL or local file path.",
+            "minLength": 3,
+            "title": "Input",
+            "type": "string"
+          },
+          "output_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Output directory. Defaults to the SVAF cache dir.",
+            "title": "Output Dir"
+          },
+          "profile": {
+            "default": "balanced",
+            "description": "fast, balanced (audio events), or max (diarization).",
+            "enum": [
+              "fast",
+              "balanced",
+              "max"
+            ],
+            "title": "Profile",
+            "type": "string"
+          },
+          "sound": {
+            "default": false,
+            "description": "Add PANNs AudioSet sound-event tracks (slow).",
+            "title": "Sound",
+            "type": "boolean"
+          },
+          "asr_mode": {
+            "default": "local",
+            "description": "local faster-whisper, API, or auto fallback.",
+            "enum": [
+              "local",
+              "api",
+              "auto"
+            ],
+            "title": "Asr Mode",
+            "type": "string"
+          },
+          "vision_replay": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional agent vision replay JSON path.",
+            "title": "Vision Replay"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "title": "svaf_ingestArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_read",
+      "description": "Return one compact, cited `<video_content>` block for any LLM.\n\nUse this as the default tool for chat models. It includes metadata,\ncoverage, cited facts (when a question is given) or a timeline, and gaps.\n",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "title": "Index",
+            "type": "string"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional question. Omit for a video digest.",
+            "title": "Question"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional timestamp: 12:35, 00:12:35.250 or ms.",
+            "title": "At"
+          },
+          "token_budget": {
+            "default": 6000,
+            "description": "Approximate token budget.",
+            "maximum": 64000,
+            "minimum": 500,
+            "title": "Token Budget",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "title": "svaf_readArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_query_video",
+      "description": "Hybrid search + cited extractive claims from a v2 store.",
+      "parameters": {
+        "properties": {
+          "svaf_path": {
+            "description": "SVAF index: .svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "title": "Svaf Path",
+            "type": "string"
+          },
+          "question": {
+            "description": "Natural-language question.",
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional timestamp: 12:35, 00:12:35.250 or ms.",
+            "title": "At"
+          },
+          "window_ms": {
+            "default": 5000,
+            "maximum": 600000,
+            "minimum": 0,
+            "title": "Window Ms",
+            "type": "integer"
+          },
+          "top_k": {
+            "default": 10,
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Top K",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "svaf_path",
+          "question"
+        ],
+        "title": "svaf_query_videoArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_answer",
+      "description": "Deterministic, cited answer around one timestamp.",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "title": "Index",
+            "type": "string"
+          },
+          "at": {
+            "description": "Timestamp: 12:35 or milliseconds.",
+            "title": "At",
+            "type": "string"
+          },
+          "window_ms": {
+            "default": 5000,
+            "maximum": 600000,
+            "minimum": 0,
+            "title": "Window Ms",
+            "type": "integer"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional question to focus the answer.",
+            "title": "Question"
+          }
+        },
+        "required": [
+          "index",
+          "at"
+        ],
+        "title": "svaf_answerArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_zoom_video",
+      "description": "Return observations, claims and coverage around one timestamp.",
+      "parameters": {
+        "properties": {
+          "svaf_path": {
+            "minLength": 1,
+            "title": "Svaf Path",
+            "type": "string"
+          },
+          "at": {
+            "description": "Timestamp: 12:35 or milliseconds.",
+            "title": "At",
+            "type": "string"
+          },
+          "window_ms": {
+            "default": 5000,
+            "maximum": 600000,
+            "minimum": 0,
+            "title": "Window Ms",
+            "type": "integer"
+          },
+          "layers": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Comma-separated modalities, e.g. speech,text,visual.",
+            "title": "Layers"
+          },
+          "max_items": {
+            "default": 50,
+            "maximum": 200,
+            "minimum": 1,
+            "title": "Max Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "svaf_path",
+          "at"
+        ],
+        "title": "svaf_zoom_videoArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_verify_video",
+      "description": "Answer at a timestamp, then verify every claim's evidence.",
+      "parameters": {
+        "properties": {
+          "svaf_path": {
+            "minLength": 1,
+            "title": "Svaf Path",
+            "type": "string"
+          },
+          "at": {
+            "description": "Timestamp: 12:35 or milliseconds.",
+            "title": "At",
+            "type": "string"
+          },
+          "window_ms": {
+            "default": 5000,
+            "maximum": 600000,
+            "minimum": 0,
+            "title": "Window Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "svaf_path",
+          "at"
+        ],
+        "title": "svaf_verify_videoArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_coverage",
+      "description": "Return per-layer coverage plus explicit missing/error gaps.",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "title": "Index",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "title": "svaf_coverageArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_vision_manifest",
+      "description": "Write an agent-facing vision manifest: one JPEG per shot plus timestamps.\n\nThe calling AI agent reads the listed frames with its own vision model and\nwrites a replay JSON with ``t_ms`` and ``description`` for each frame. Pass\nthat file to ``svaf_ingest_agent_vision``. This keeps vision on the model\nthe agent already has, with no separate API key.\n",
+      "parameters": {
+        "properties": {
+          "input": {
+            "description": "Video URL or local file path to extract agent frames from.",
+            "minLength": 3,
+            "title": "Input",
+            "type": "string"
+          },
+          "output_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Directory for the manifest and JPEG frames. Defaults to the SVAF cache dir.",
+            "title": "Output Dir"
+          },
+          "frames_per_shot": {
+            "default": 1,
+            "description": "Frames to request per shot (default: 1).",
+            "maximum": 4,
+            "minimum": 1,
+            "title": "Frames Per Shot",
+            "type": "integer"
+          },
+          "inline_images": {
+            "default": false,
+            "description": "Return the JPEG frames as MCP image content blocks instead of only local paths. Use this for hosted chat models.",
+            "title": "Inline Images",
+            "type": "boolean"
+          },
+          "max_inline_images": {
+            "default": 12,
+            "description": "Maximum images to inline.",
+            "maximum": 24,
+            "minimum": 1,
+            "title": "Max Inline Images",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "title": "svaf_vision_manifestArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_apply_vision",
+      "description": "Apply agent-provided frame descriptions to an existing v2 index.",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "title": "Index",
+            "type": "string"
+          },
+          "replay_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Path to a vision replay JSON.",
+            "title": "Replay Path"
+          },
+          "replay": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Inline replay object; alternative to replay_path.",
+            "title": "Replay"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "title": "svaf_apply_visionArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_clip_video",
+      "description": "Cut the source video to a timestamp range with ffmpeg.",
+      "parameters": {
+        "properties": {
+          "svaf_path": {
+            "minLength": 1,
+            "title": "Svaf Path",
+            "type": "string"
+          },
+          "start": {
+            "description": "Clip start: 12:35 or milliseconds.",
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "description": "Clip end: 12:45 or milliseconds.",
+            "title": "End",
+            "type": "string"
+          },
+          "output": {
+            "description": "Output media path.",
+            "minLength": 1,
+            "title": "Output",
+            "type": "string"
+          }
+        },
+        "required": [
+          "svaf_path",
+          "start",
+          "end",
+          "output"
+        ],
+        "title": "svaf_clip_videoArguments",
+        "type": "object"
+      }
+    }
+  }
+]

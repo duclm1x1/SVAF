@@ -4,6 +4,15 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Highlights
 
+- **Productization**: installable wheel (`pip install ".[mcp]"`), Docker image,
+  bearer-token HTTP auth, and OpenAI/Gemini schemas. Canonical MCP flow is
+  `svaf_ingest` → `svaf_read`; all v2 tools accept `.svaf`, `.svaf.json` or a
+  cached source.
+- **Portable vision**: inline MCP image content and inline replay objects, so a
+  hosted multimodal client does not need a shared filesystem. Sampling is
+  deprecated in MCP 2.x and is not required.
+- **Three-genre read benchmark**: game, NASA explainer and NASA briefing score
+  **30/30 with 100% timestamp citations**. See `docs/MULTIGENRE-BENCHMARK.md`.
 - **Neural vector retrieval**: SentenceTransformers `all-MiniLM-L6-v2` is used
   by default when installed, fused with FTS5 via reciprocal rank fusion.
   `SVAF_VECTOR=hash` and `off` remain available. Paraphrase benchmark: hash
@@ -42,8 +51,12 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Verification
 
-- `pytest -q` → 176 passed (final run)
+- `pytest -q` → 183 passed (final run)
 - `compileall` → exit 0
+- Wheel built: `svaf-2.1.0-py3-none-any.whl`; console scripts smoke-tested
+- HTTP auth: 401 without bearer token, 200 with token
+- Inline MCP image content + inline replay smoke-tested
+- Docker build not run locally (Docker unavailable); Dockerfile/compose included
 - Local tag: `v2.1.0`
 
 ## Blocked

@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="docs/ARCHITECTURE.md">Architecture</a> | <a href="docs/MCP.md">MCP</a> | <a href="docs/DIVE_PLUGIN.md">Dive-Agent Plugin</a></strong>
+  <strong><a href="docs/ARCHITECTURE.md">Architecture</a> | <a href="docs/MCP.md">MCP</a> | <a href="docs/PRODUCTIZATION.md">Install &amp; Host</a> | <a href="docs/DIVE_PLUGIN.md">Dive-Agent Plugin</a></strong>
 </p>
 
 <p align="center">
@@ -24,23 +24,27 @@
 
 <p align="center">
   SVAF turns any video — a YouTube/Facebook/TikTok/Instagram/X/Vimeo link, an HLS/DASH stream, or a local
-  file — into a compact, structured <code>.svaf.json</code> that fuses speech, scenes, on-screen text,
-  and optional AI frame descriptions. An agent can then <em>watch</em> an hour of video for the cost of a
-  few thousand tokens: <strong>97–99% fewer tokens than raw pixels</strong>.
+  file — into a cited v2 evidence index (<code>.svaf</code>, with a v1 <code>.svaf.json</code> projection)
+  that fuses speech, scenes, on-screen text, sound events and optional AI frame descriptions. An agent can
+  then read an hour of video for the cost of a few thousand tokens: <strong>97–99% fewer tokens than raw
+  pixels</strong>. One call — <code>svaf_read</code> — returns timestamps, citations, coverage and gaps for
+  Claude, DeepSeek, ChatGPT, Gemini or any MCP-capable client.
 </p>
 
 ---
 
 ## ✨ Features
 
-- **One document per video** — searchable, seekable, quotable. No pixel decoding after ingest.
-- **Three fused layers** — audio transcript (Whisper), scene/I-frame scan (no full decode), and on-screen text OCR + optional vision.
+- **One document per video** — a v2 `.svaf` evidence index plus a v1 projection. Searchable, seekable, quotable.
+- **One-call LLM context** — `svaf_read` returns cited facts, coverage and gaps under a token budget.
+- **Full-context layers** — word ASR, shots, OCR, sound events, optional vision and diarization.
 - **Any source** — `facebook`, `youtube`, `tiktok`, `twitter/x`, `instagram`, `reddit`, `vimeo`, HLS `.m3u8`, DASH `.mpd`, direct HTTP, and 11 local container formats.
 - **Token economics built in** — a 45-minute episode collapses from ~2.7M tokens to ~25k.
 - **Every surface, one engine** — a plain **CLI**, a **Python API**, an **MCP server**, and a native **Dive-Agent plugin** (T4 tools + T1 skill).
-- **Provider-agnostic vision** — route AI frame analysis through any OpenAI-compatible gateway or Anthropic-native endpoint; works with **no API key** (transcript + OCR only).
-- **Offline-first** — local `faster-whisper` transcription and local OCR (`rapidocr`/`tesseract`) with graceful fallbacks at every layer.
-- **Cache-aware** — ingest once, then query the same `.svaf.json` from any surface.
+- **Portable vision** — MCP clients get inline JPEG content, or a manifest/replay contract with no separate vision key.
+- **Provider-agnostic** — works with Claude, DeepSeek, ChatGPT, Gemini or any MCP client; no LLM is required for storage or retrieval.
+- **Offline-first** — local `faster-whisper` transcription and local OCR with graceful fallbacks at every layer.
+- **Installable and hostable** — `pip install .[mcp]`, a wheel, and a Docker image with bearer-token auth.
 - **Portable** — no hardcoded paths; everything is env-configurable.
 
 ## 📼 Supported inputs
@@ -95,6 +99,29 @@ the ingest/CLI/MCP round-trips. OCR assertions skip when `rapidocr` is absent.
 
 ## 🚀 Usage
 
+## Quick start (v2, recommended)
+
+```bash
+pip install ".[mcp]"                 # or: pip install ".[mcp,neural,sound]"
+svaf ingest-v2 "local.mp4" --profile balanced --sound
+svaf-mcp --http                      # stdio by default; HTTP on :8090
+```
+
+Docker:
+
+```bash
+export SVAF_MCP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+docker compose up --build
+```
+
+See [docs/PRODUCTIZATION.md](docs/PRODUCTIZATION.md) for auth, hosted clients
+and the OpenAI/Gemini schemas.
+
+The canonical MCP flow is `svaf_ingest` → `svaf_read`. One call returns a
+token-budgeted `<video_content>` block with timestamps, citations, coverage and
+gaps. `svaf_query_video`, `svaf_answer`, `svaf_zoom_video`, `svaf_verify_video`
+and `svaf_coverage` are focused follow-ups.
+
 ### CLI (JSON out)
 
 Every command prints a single JSON object, so it pipes straight into an agent.
@@ -147,9 +174,12 @@ python python/svaf_mcp_server.py --http --port 9000
 
 Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-Thirteen tools are exposed with flat arguments — see [docs/MCP.md](docs/MCP.md).
+The server exposes 18 tools with flat arguments; the canonical subset is
+`svaf_ingest`, `svaf_read`, `svaf_query_video`, `svaf_answer`, `svaf_zoom_video`,
+`svaf_verify_video`, `svaf_coverage`, `svaf_vision_manifest`,
+`svaf_apply_vision` and `svaf_clip_video`. See [docs/MCP.md](docs/MCP.md).
 
-### v2 full-context index (preview)
+### v2 full-context index (canonical)
 
 The v2 storage foundation is available alongside v1. It stores a video as a
 SQLite `.svaf` index with intervals, observations, evidence, runs and a
@@ -319,9 +349,12 @@ fallback, and `SVAF_VECTOR=off` keeps lexical-only. On the paraphrase
 benchmark, hash scores **0.80 Recall@5 / 0.52 MRR** and neural scores
 **1.00 / 1.00**. A 20-question visual benchmark on DeepSeek keyframes scores
 **20/20, MRR 0.65**; Claude Haiku 5.5 and Gemini 4 Argon score 19/20 each on
-the frame-corrected labels, and the user confirmed the labels on 2026-12-12. See
-[docs/RETRIEVAL-BENCHMARK.md](docs/RETRIEVAL-BENCHMARK.md) and
-[docs/VISUAL-BENCHMARK.md](docs/VISUAL-BENCHMARK.md). `clip` cuts the
+the frame-corrected labels, and the user confirmed the labels on 2026-12-12. A
+three-genre, one-call read benchmark (game, NASA explainer, NASA briefing)
+scores **30/30 with 100% timestamp citations**. See
+[docs/RETRIEVAL-BENCHMARK.md](docs/RETRIEVAL-BENCHMARK.md),
+[docs/VISUAL-BENCHMARK.md](docs/VISUAL-BENCHMARK.md) and
+[docs/MULTIGENRE-BENCHMARK.md](docs/MULTIGENRE-BENCHMARK.md). `clip` cuts the
 source video for a timestamp range.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
@@ -377,7 +410,7 @@ SVAF/
 │   ├── svaf_reader.py        # query interface
 │   ├── online_reader.py      # URL detection + yt-dlp + ffprobe
 │   ├── svaf_cli.py           # unified JSON CLI (used by the Dive tools)
-│   ├── svaf_mcp_server.py    # MCP server (13 tools, stdio + streamable HTTP)
+│   ├── svaf_mcp_server.py    # MCP server (18 tools, stdio + streamable HTTP)
 │   ├── svaf_store.py         # v2 SQLite index (runs, coverage, evidence)
 │   ├── svaf_extract.py       # Phase 2 extractors (shots, ASR, OCR, audio)
 │   ├── svaf_asr.py           # chunked word ASR (local + API, overlap dedupe)

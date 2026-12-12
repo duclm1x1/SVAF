@@ -1,8 +1,34 @@
 # SVAF as an MCP server
 
 `python/svaf_mcp_server.py` exposes SVAF to any Model Context Protocol client
-(Claude Desktop, Cursor, Cline, Dive, …) using the MCP Python SDK **2.x**
-(`mcp>=2,<3`).
+(Claude Desktop, Cursor, Cline, Dive, ChatGPT connectors, Gemini clients, …)
+using the MCP Python SDK **2.x** (`mcp>=2,<3`).
+
+## Canonical v2 tools
+
+| Tool | Purpose |
+|---|---|
+| `svaf_ingest` | Build a v2 `.svaf` index (profile, sound, ASR, optional replay) |
+| `svaf_read` | One-call, token-budgeted `<video_content>` context with citations and gaps |
+| `svaf_query_video` | Hybrid retrieval + cited claims at an optional timestamp |
+| `svaf_answer` | Deterministic cited answer at a timestamp |
+| `svaf_zoom_video` | Observations, claims and coverage around one timestamp |
+| `svaf_verify_video` | Verify each claim against its evidence |
+| `svaf_coverage` | Per-layer coverage plus missing/error gaps |
+| `svaf_vision_manifest` | Frames (paths or inline MCP images) + replay schema |
+| `svaf_apply_vision` | Apply an inline or file replay to an existing index |
+| `svaf_clip_video` | Cut the source video to a timestamp range |
+
+All `index` / `svaf_path` arguments accept `.svaf`, `.svaf.json`, or a cached
+source. A v1 projection without a sibling v2 index is imported into a temporary
+store, so an LLM does not need to know which format it has.
+
+## Other tools
+
+The legacy v1 family (`svaf_ingest_video`, `svaf_summarize_video`,
+`svaf_search_video`, `svaf_seek_video`, `svaf_list_scenes`, `svaf_to_prompt`,
+`svaf_list_cached`) remains for backward compatibility. New clients should use
+the canonical tools above.
 
 ## Tools
 
@@ -75,6 +101,23 @@ virtualenv interpreter, and set a real key only if you want AI vision.
 
 On Windows use `<ABSOLUTE_PATH_TO_REPO>/.venv/Scripts/python.exe`; on
 macOS/Linux use `<ABSOLUTE_PATH_TO_REPO>/.venv/bin/python`.
+
+## HTTP auth
+
+Set `SVAF_MCP_TOKEN` to require `Authorization: Bearer <token>` on every HTTP
+request. Without it, HTTP binds to loopback only; binding to `0.0.0.0` without a
+token is refused unless `SVAF_MCP_ALLOW_INSECURE=1`. Put TLS in front for a
+public deployment.
+
+## Inline images and replay
+
+`svaf_vision_manifest(inline_images=true)` returns MCP `ImageContent` blocks for
+the first `max_inline_images` frames, plus a text block with the manifest and
+response schema. `svaf_apply_vision` and `svaf_ingest_agent_vision` accept an
+inline `replay` object, so a hosted client does not need a shared filesystem.
+
+MCP 2.x deprecated sampling (2026-07-28). SVAF does not require it; image content
+and inline replay are the portable path.
 
 ## Notes
 

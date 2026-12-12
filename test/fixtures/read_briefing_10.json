@@ -1,0 +1,12 @@
+[
+  {"at": "00:02", "question": "What does the mission-control map show and what does the speaker say about control?", "expected": ["map", "control"]},
+  {"at": "00:14", "question": "What room is shown and what temperature problem is described?", "expected": ["mission control", "hydraulic", "temperature"]},
+  {"at": "00:25", "question": "What sign is visible on the console and what does the speaker say about the left side?", "expected": ["booster", "left"]},
+  {"at": "00:30", "question": "What is the woman at the console wearing and what is she looking at?", "expected": ["headset", "checklist"]},
+  {"at": "00:49", "question": "Who is speaking at the briefing and what color is the backdrop?", "expected": ["official", "blue"]},
+  {"at": "01:11", "question": "What does the flight director do and what sign is in front of him?", "expected": ["stand", "flight director"]},
+  {"at": "01:24", "question": "What did the speaker say about unconfirmed information?", "expected": ["unconfirmed", "sightings"]},
+  {"at": "01:44", "question": "What does the speaker say about loss of signal and what room is shown?", "expected": ["loss of signal", "mission control"]},
+  {"at": "02:04", "question": "What does the speaker say about concern and what is visible on screen?", "expected": ["concern", "speaker"]},
+  {"at": "02:24", "question": "What does the map show and what does the speaker say about the first call?", "expected": ["map", "hydraulic", "first call"]}
+]
