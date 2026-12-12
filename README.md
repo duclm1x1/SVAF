@@ -260,7 +260,7 @@ full timeline read is in
 [docs/FUSION-BENCHMARK.md](docs/FUSION-BENCHMARK.md) and
 [docs/SECOND-VIDEO-TEST.md](docs/SECOND-VIDEO-TEST.md).
 Both current videos are fully covered at shot level: the 15:25 game video has
-160 shot frames + 148 motion peaks + 20 curated keyframes (**0 missing**) and
+160 shot frames + 147 motion peaks + 20 curated keyframes (**0 missing**) and
 OCR densified to 4.1%; the NASA explainer has two fixed frames plus a motion
 peak per shot with OCR densified from 0.9% to 3.7%. Full reads:
 [docs/GAME-VIDEO-READ.md](docs/GAME-VIDEO-READ.md) and
@@ -275,10 +275,10 @@ from 0.9% to 3.7%.
 
 ### Motion-aware keyframes
 
-`motion-manifest video.mp4 --per-shot 1` scores low-resolution frame differences,
-keeps the strongest non-adjacent peaks inside each shot, and writes full-size
-frames plus a manifest. This targets action and transitions instead of fixed
-midpoint sampling.
+`motion-manifest video.mp4 --per-shot 1` computes dense optical flow between
+low-resolution candidates, keeps the strongest non-adjacent peaks inside each
+shot, and OCR-filters full-screen map/pause menus. This targets real action and
+transitions instead of fixed midpoint sampling or brightness changes.
 
 ### Ask at a timestamp
 

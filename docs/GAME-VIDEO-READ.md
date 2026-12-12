@@ -9,15 +9,16 @@ the index, not the earlier 20-keyframe sample.
 | Layer | Coverage |
 |---|---|
 | Speech | 2,365 ASR words, **1.00** |
-| Visual | 160 shot frames + 20 curated + 148 motion peaks = **328 descriptions** |
+| Visual | 160 shot frames + 20 curated + 147 motion peaks = **327 descriptions** |
 | Visual coverage | 160 partial intervals, 10.8 s sampled, **0 `missing`** |
 | OCR | 2,193 observations, **4.1%** sampled (8 frames/shot) |
 | Sound | 386 PANNs events, **1.00** audio coverage |
-| Graph | 500 entities, 2,235 relations, 1,122 claims, 37 summaries |
+| Graph | 500 entities, 2,309 relations, 1,122 claims, 37 summaries |
 
 The 20 curated keyframes remain in the index because they carry the visual
 benchmark facts (vault, clothing store, pickup truck, orange bag); the 160 fixed
-frame descriptions cover every shot, and 148 motion peaks add action.
+frame descriptions cover every shot, and 147 optical-flow motion peaks add action
+(map/pause screens are filtered out).
 
 ## The read
 
@@ -79,9 +80,9 @@ Lucia and the cash total.
 
 ## What this proves
 
-- Every one of the 160 shots now has a visual description, plus 148 motion peaks
+- Every one of the 160 shots now has a visual description, plus 147 motion peaks
   and the 20 curated keyframes for benchmark facts.
-- The graph is larger and still verifies: 500 entities, 2,235 relations, 1,122
+- The graph is larger and still verifies: 500 entities, 2,309 relations, 1,122
   claims, 37 summaries.
 - Fusion, visual and sound checks still pass after the rebuild:
   **10/10 fusion**, **20/20 visual (MRR 0.65)**, **10/10 sound**.

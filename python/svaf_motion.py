@@ -12,7 +12,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops
+import cv2
+import numpy as np
 
 
 def _extract_candidates(
@@ -43,16 +44,27 @@ def _extract_candidates(
 
 
 def _change_scores(candidates: list[dict]) -> list[dict]:
+    """Dense optical-flow magnitude between consecutive candidates.
+
+    Flow ignores fades and static pause/map screens, which mean pixel
+    difference scores highly.
+    """
     scored = []
     previous = None
+    previous_t = 0
     for item in candidates:
-        image = Image.open(item["path"]).convert("L")
+        image = cv2.imread(item["path"], cv2.IMREAD_GRAYSCALE)
+        if image is None:
+            continue
         if previous is not None:
-            diff = ImageChops.difference(previous, image)
-            score = sum(diff.getdata()) / (diff.width * diff.height)
+            flow = cv2.calcOpticalFlowFarneback(
+                previous, image, None,
+                0.5, 3, 15, 3, 5, 1.2, 0,
+            )
+            magnitude = np.sqrt(flow[..., 0] ** 2 + flow[..., 1] ** 2)
             scored.append({
                 "t_ms": (previous_t + item["t_ms"]) // 2,
-                "score": float(score),
+                "score": float(magnitude.mean()),
             })
         previous = image
         previous_t = item["t_ms"]
@@ -62,14 +74,43 @@ def _change_scores(candidates: list[dict]) -> list[dict]:
 def _pick_peaks(
     scored: list[dict], count: int, min_gap_ms: int
 ) -> list[dict]:
+    return _rank_peaks(scored, min_gap_ms)[:count]
+
+
+def _rank_peaks(scored: list[dict], min_gap_ms: int) -> list[dict]:
     picked = []
     for item in sorted(scored, key=lambda row: -row["score"]):
         if any(abs(item["t_ms"] - other["t_ms"]) < min_gap_ms for other in picked):
             continue
         picked.append(item)
-        if len(picked) >= count:
-            break
-    return sorted(picked, key=lambda row: row["t_ms"])
+    return picked
+
+
+_UI_MARKERS = (
+    "SET DESTINATION",
+    "2D VIEW",
+    "INVITE LUCIA",
+    "PROGRESS",
+    "BRIEF",
+    "REGISTER",
+    "MAP",
+)
+
+
+def _is_ui_frame(path: Path) -> bool:
+    """Skip full-screen map/pause menus selected by HUD animation."""
+    try:
+        from svaf_pipeline import _get_ocr_engine, _ocr_frame
+
+        engine = _get_ocr_engine()
+        if engine is None:
+            return False
+        text = " ".join(
+            item.text.upper() for item in _ocr_frame(str(path), 0, engine)
+        )
+    except Exception:
+        return False
+    return any(marker in text for marker in _UI_MARKERS)
 
 
 def _extract_frame(video: str | Path, t_ms: int, output: Path) -> None:
@@ -97,6 +138,8 @@ def select_motion_frames(
     *,
     per_shot: int = 1,
     fps: float = 2.0,
+    min_score: float = 0.05,
+    skip_ui: bool = True,
 ) -> list[dict]:
     candidates, temp_dir = _extract_candidates(video, fps=fps)
     scored = _change_scores(candidates)
@@ -109,17 +152,20 @@ def select_motion_frames(
             inside = [
                 item for item in scored
                 if start + margin <= item["t_ms"] <= end - margin
+                and item["score"] >= min_score
             ]
-            peaks = _pick_peaks(
-                inside, max(1, per_shot), max(250, span // 8)
-            )
-            for peak_index, peak in enumerate(peaks):
+            ranked = _rank_peaks(inside, max(250, span // 8))
+            accepted = 0
+            for peak in ranked:
                 path = (
                     output_dir
-                    / f"motion_s{shot_index + 1:03d}_{peak_index + 1}_"
+                    / f"motion_s{shot_index + 1:03d}_{accepted + 1}_"
                       f"{peak['t_ms']}ms.jpg"
                 )
                 _extract_frame(video, peak["t_ms"], path)
+                if skip_ui and _is_ui_frame(path):
+                    path.unlink(missing_ok=True)
+                    continue
                 selected.append({
                     "t_ms": peak["t_ms"],
                     "shot_start_ms": start,
@@ -127,6 +173,9 @@ def select_motion_frames(
                     "score": peak["score"],
                     "path": str(path),
                 })
+                accepted += 1
+                if accepted >= max(1, per_shot):
+                    break
     finally:
         import shutil
 
@@ -141,17 +190,22 @@ def write_motion_manifest(
     *,
     per_shot: int = 1,
     fps: float = 2.0,
+    min_score: float = 0.05,
+    skip_ui: bool = True,
 ) -> Path:
     video = Path(video).resolve()
     output_dir = Path(output_dir).resolve()
     frames = select_motion_frames(
-        video, shots, output_dir, per_shot=per_shot, fps=fps
+        video, shots, output_dir,
+        per_shot=per_shot, fps=fps, min_score=min_score, skip_ui=skip_ui,
     )
     manifest = {
         "version": 1,
         "source": str(video),
         "per_shot": per_shot,
         "fps": fps,
+        "min_score": min_score,
+        "skip_ui": skip_ui,
         "frames": [
             {
                 "frame_id": f"m{index:04d}",
@@ -177,6 +231,8 @@ def manifest_for_path(
     *,
     per_shot: int = 1,
     fps: float = 2.0,
+    min_score: float = 0.05,
+    skip_ui: bool = True,
 ) -> Path:
     from svaf_extract import detect_shots
     from online_reader import get_video_info
@@ -193,4 +249,6 @@ def manifest_for_path(
         output_dir,
         per_shot=per_shot,
         fps=fps,
+        min_score=min_score,
+        skip_ui=skip_ui,
     )

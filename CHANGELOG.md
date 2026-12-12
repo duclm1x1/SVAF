@@ -25,11 +25,10 @@
   `docs/SECOND-VIDEO-TEST.md`; the full timeline read is
   `docs/CURRENT-VIDEO-READ.md`.
 - Current-video depth: `ocr-densify` replaces OCR with 8 frames/shot (NASA:
-  88→191 text observations, 0.9%→3.7%; GTA: 229→2,193, 1.0%→4.1%), the NASA
-  index has two fixed descriptions plus a motion peak per shot (153 frames, no
-  `missing` visual intervals), and the game video has 160 shot frames + 148
-  motion peaks + 20 curated keyframes (328 descriptions, 0 missing). Full
-  reads: `docs/CURRENT-VIDEO-READ.md`, `docs/GAME-VIDEO-READ.md`.
+  88→191 text observations, 0.9%→3.7%; GTA: 229→2,193, 1.0%→4.1%),
+  `motion-manifest` adds optical-flow peaks with map/pause filtering, and both
+  videos now have 0 `missing` visual intervals. Full reads:
+  `docs/CURRENT-VIDEO-READ.md`, `docs/GAME-VIDEO-READ.md`.
 - Agent vision applied to an existing index (`vision-apply`), with idempotent
   replacement of prior agent observations and honest visual coverage.
 - Visual benchmark on 20 YouTube keyframes: **20/20 cited answers, MRR 0.65**
@@ -39,7 +38,7 @@
 - Direct YouTube test: a 15:25 GTA 6 video ingested to 160 shots / 2,365
   words / 547 claims; DeepSeek answered 12/12 questions with timestamps from
   the SVAF block alone, then described all 160 shot frames plus 20 curated
-  keyframes applied with `vision-apply` (500 entities / 2,235 relations /
+  keyframes applied with `vision-apply` (500 entities / 2,309 relations /
   1,122 claims after vision). See `docs/GAME-VIDEO-READ.md`.
   See `docs/YOUTUBE-TEST-2026-12-12.md`.
 - Eight-meeting AMI study: four tuning meetings mean **17.1% DER**; four

@@ -501,7 +501,9 @@ def cmd_motion_manifest(args) -> int:
 
     output_dir = args.output_dir or DEFAULT_OUTPUT_DIR
     manifest = manifest_for_path(
-        args.input, output_dir, per_shot=args.per_shot, fps=args.fps
+        args.input, output_dir,
+        per_shot=args.per_shot, fps=args.fps,
+        min_score=args.min_score, skip_ui=not args.keep_ui,
     )
     _emit({
         "status": "success",
@@ -686,6 +688,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--output-dir", default=None)
     sp.add_argument("--per-shot", type=int, default=1)
     sp.add_argument("--fps", type=float, default=2.0)
+    sp.add_argument("--min-score", type=float, default=0.05)
+    sp.add_argument("--keep-ui", action="store_true",
+                    help="keep map/pause frames instead of skipping them")
     sp.set_defaults(func=cmd_motion_manifest)
 
     sp = sub.add_parser("ocr-densify")

@@ -12,11 +12,11 @@ sampled highlight reel.
 | Visual | 153 descriptions (2 fixed + 1 motion peak per shot), **no `missing` intervals** |
 | OCR | 191 observations, **3.7%** sampled (8 frames/shot) |
 | Sound | 35 PANNs events, **1.00** audio coverage |
-| Graph | 204 entities, 331 relations, 304 claims, 27 summaries |
+| Graph | 199 entities, 330 relations, 304 claims, 27 summaries |
 
-Visual coverage is two fixed keyframes plus one motion peak per shot; it is
-complete at the shot level, not frame-by-frame. Answers therefore stay `partial`
-in wall-clock coverage even when every channel is present.
+Visual coverage is two fixed keyframes plus one optical-flow peak per shot; it
+is complete at the shot level, not frame-by-frame. Answers therefore stay
+`partial` in wall-clock coverage even when every channel is present.
 
 ## The read
 

@@ -30,15 +30,16 @@ python python/svaf_cli.py graph-build video.svaf
 | OCR | 191 observations, coverage **0.037** (8 frames/shot) |
 | Vision | 153 agent-described frames (2 fixed + 1 motion per shot), coverage **0.0137** |
 | Sound | 35 PANNs events + activity events, coverage **1.00** |
-| Graph | 204 entities, 331 relations, 304 claims, 27 summaries |
+| Graph | 199 entities, 330 relations, 304 claims, 27 summaries |
 | Graph verification | **ok**, no issues |
 | Speaker diarization | skipped (balanced profile) |
 
 Visual coverage is low in wall-clock terms because each shot is represented by
-three sampled frames (5.0 s of keyframe credit across 331 s). Every shot now has
-descriptions at fixed and motion-peak positions, so no interval is `missing`;
-the answer contract still reports `partial` because it does not claim full-frame
-vision.
+three sampled frames (5.0 s of keyframe credit across 331 s). The third frame is
+an optical-flow motion peak; full-screen map/pause frames are skipped. Every
+shot now has descriptions at fixed and motion-peak positions, so no interval is
+`missing`; the answer contract still reports `partial` because it does not claim
+full-frame vision.
 
 ## Cross-modal fusion
 
