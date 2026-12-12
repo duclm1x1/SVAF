@@ -149,3 +149,7 @@ pyannote still blocked (no HF_TOKEN); 8-meeting AMI study already recorded (4 tu
 Agent vision applied to YouTube index
 Added `apply_vision_replay` + CLI `vision-apply`: applies an agent replay to an existing `.svaf` without re-ingest, replaces prior agent-vision observations/visual coverage, and marks unobserved intervals missing. Test: idempotent reapply.
 YouTube test: 20 keyframes (5s-15:00) described by DeepSeek and applied; visual coverage 20 partial intervals / 613s missing; graph rebuilt to 436 entities, 833 relations, 567 claims; visual answers at 00:05/08:20/15:00 returned cited descriptions. pyannote still blocked; HF_TOKEN is for gated speaker weights, not replaceable by an LLM.
+Visual benchmark + agent replay apply
+`vision-apply` applies a replay to an existing store; it replaces prior agent-vision observations and visual coverage, so reapply is idempotent. Test added.
+20-keyframe YouTube benchmark (`test/fixtures/visual_qa_20.json`, manually authored frame labels): 20/20 cited answers, MRR 0.65. A Lombank sign label mismatch exposed an incomplete description; corrected, rerun. Caveat: same DeepSeek model authored descriptions and labels, not human-validated.
+pyannote still blocked: no HF_TOKEN, pyannote absent. HF_TOKEN is for gated speaker weights; DeepSeek cannot substitute diarization.

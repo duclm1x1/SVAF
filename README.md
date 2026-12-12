@@ -272,8 +272,10 @@ persistent cache; `verify` checks each claim's evidence and returns
 (`SVAF_VECTOR=st`, default); `SVAF_VECTOR=hash` is the dependency-free
 fallback, and `SVAF_VECTOR=off` keeps lexical-only. On the paraphrase
 benchmark, hash scores **0.80 Recall@5 / 0.52 MRR** and neural scores
-**1.00 / 1.00**. See
-[docs/RETRIEVAL-BENCHMARK.md](docs/RETRIEVAL-BENCHMARK.md). `clip` cuts the
+**1.00 / 1.00**. A 20-question visual benchmark on DeepSeek keyframes scores
+**20/20, MRR 0.65** (not human-labeled). See
+[docs/RETRIEVAL-BENCHMARK.md](docs/RETRIEVAL-BENCHMARK.md) and
+[docs/VISUAL-BENCHMARK.md](docs/VISUAL-BENCHMARK.md). `clip` cuts the
 source video for a timestamp range.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):

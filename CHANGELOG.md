@@ -10,6 +10,12 @@
   vs neural **1.00 / 1.00**. See `docs/RETRIEVAL-BENCHMARK.md`.
 - Real-video 20-question benchmark on a two-speaker clip with real ASR,
   diarization and graph: **Recall@10 1.0 / MRR 0.72**, zero uncited claims.
+- Agent vision applied to an existing index (`vision-apply`), with idempotent
+  replacement of prior agent observations and honest visual coverage.
+- Visual benchmark on 20 YouTube keyframes: **20/20 cited answers, MRR 0.65**
+  against manually authored frame labels. Caveat: the same model authored the
+  descriptions and labels, so this is not human-validated. See
+  `docs/VISUAL-BENCHMARK.md`.
 - Direct YouTube test: a 15:25 GTA 6 video ingested to 160 shots / 2,365
   words / 547 claims; DeepSeek answered 12/12 questions with timestamps from
   the SVAF block alone, then described 20 keyframes applied with

@@ -1,0 +1,27 @@
+{
+  "labeled_by": "manual-vision-pass (labels from frames, not copied from indexed descriptions)",
+  "source": "https://www.youtube.com/watch?v=ad0ujb_wCXM",
+  "questions": [
+    {"at": "00:05", "question": "Where is the player standing?", "expected": ["vault", "lockbox", "safe deposit"]},
+    {"at": "00:05", "question": "What is the player smoking?", "expected": ["cigar"]},
+    {"at": "00:35", "question": "What kind of shop is shown?", "expected": ["clothing", "store"]},
+    {"at": "00:35", "question": "Who is sitting on the floor?", "expected": ["hostage"]},
+    {"at": "01:15", "question": "What screen is shown?", "expected": ["map"]},
+    {"at": "01:50", "question": "What explosive is on the workbench?", "expected": ["sticky bomb", "bomb"]},
+    {"at": "03:50", "question": "Which bank is on the door sign?", "expected": ["lombank", "lombang"]},
+    {"at": "03:50", "question": "What does the door sign say?", "expected": ["business access only", "business access"]},
+    {"at": "05:10", "question": "What room is behind the glass?", "expected": ["office", "meeting"]},
+    {"at": "05:50", "question": "What kind of room has hostages and a guard?", "expected": ["bank lobby", "lobby"]},
+    {"at": "10:50", "question": "What is hanging on the apartment wall?", "expected": ["painting", "picture"]},
+    {"at": "06:40", "question": "What large vehicle is in the alley?", "expected": ["truck", "van"]},
+    {"at": "07:30", "question": "What armor pickup is shown?", "expected": ["body armor", "armor"]},
+    {"at": "08:20", "question": "What outfit is selected?", "expected": ["linen suit", "suit"]},
+    {"at": "09:10", "question": "What road structure is overhead?", "expected": ["overpass", "highway"]},
+    {"at": "10:00", "question": "What vehicle blocks the alley?", "expected": ["box truck", "truck"]},
+    {"at": "14:10", "question": "What is the player carrying?", "expected": ["orange bag", "bag"]},
+    {"at": "11:40", "question": "Who is in the bank lobby?", "expected": ["hostage", "guard"]},
+    {"at": "13:00", "question": "What is the player opening in the vault?", "expected": ["safe-deposit", "deposit box", "lockbox"]},
+    {"at": "15:00", "question": "Whose map screen is shown?", "expected": ["jason", "lucia"]}
+  ]
+}
+
