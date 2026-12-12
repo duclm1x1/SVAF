@@ -12,5 +12,9 @@ httpx>=0.27.0
 requests>=2.31.0
 scenedetect>=0.6.4
 
-# Optional speaker diarization (max profile): pip install pyannote.audio
-# Requires a Hugging Face token: HF_TOKEN
+# Optional speaker diarization (max profile). Pyannote is preferred when
+# HF_TOKEN is set: uv pip install pyannote.audio
+# Open fallback without a token (installed for this repo):
+#   uv pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+#   uv pip install speechbrain scikit-learn soundfile
+# Requires a Hugging Face token for pyannote: HF_TOKEN

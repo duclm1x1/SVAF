@@ -20,6 +20,7 @@ from pathlib import Path
 from online_reader import get_ffmpeg_input, get_video_info
 from svaf_agent_vision import load_vision_replay
 from svaf_converter import DEFAULT_OUTPUT_DIR, _auto_output_name
+from svaf_diarize import diarize_speakers
 from svaf_extract import (
     DEFAULT_ASR_CHUNK_MS,
     DEFAULT_ASR_OVERLAP_MS,
@@ -27,7 +28,6 @@ from svaf_extract import (
     Shot,
     detect_audio_events,
     detect_shots,
-    diarize_words,
     extract_subtitles,
     ocr_shot,
     transcribe_words,
@@ -175,9 +175,12 @@ def _ingest_speech(
     overlap_ms: int,
     asr_mode: str | None,
     warnings: list[str],
-) -> tuple[list[dict], str, str, str | None]:
+) -> tuple[list[dict], str, str, str | None, str | None, str | None, int]:
     words: list[dict] = []
     turns: list[dict] = []
+    speaker_extractor = None
+    speaker_model = None
+    speakers = 0
     if not has_audio:
         warnings.append("ASR skipped: no audio stream")
         status = "skipped"
@@ -201,7 +204,13 @@ def _ingest_speech(
         speaker_reason = "no audio stream"
     elif profile == "max":
         try:
-            turns = diarize_words(src_path)
+            diarization = diarize_speakers(
+                src_path, duration_ms=duration_ms
+            )
+            turns = diarization.turns
+            speaker_extractor = diarization.extractor
+            speaker_model = diarization.model
+            speakers = diarization.speakers
             speaker_status = "complete" if turns else "empty"
             speaker_reason = None if turns else "no speaker turns found"
         except ExtractorUnavailable as exc:
@@ -232,7 +241,10 @@ def _ingest_speech(
             time_precision="point" if start == end else "range",
             evidence=[EvidenceRef(modality="speech", t_start_ms=start, t_end_ms=end)],
         )
-    return words, status, speaker_status, speaker_reason
+    return (
+        words, status, speaker_status, speaker_reason,
+        speaker_extractor, speaker_model, speakers,
+    )
 
 
 def _write_subtitle_observations(
@@ -469,6 +481,7 @@ def ingest_v2(
                 "asr_overlap_ms": overlap_ms,
                 "ocr_frames": _OCR_FRAMES[profile],
                 "has_audio": has_audio,
+                "diarizer": os.environ.get("SVAF_DIARIZER", "auto"),
                 "vision_key_present": bool(
                     vision_api_key
                     or os.environ.get("SVAF_VISION_API_KEY")
@@ -485,7 +498,10 @@ def ingest_v2(
         starts, interval_ids = _write_intervals(store, run, shots)
 
         # ── Speech + speakers ────────────────────────────────────────────
-        words, asr_status, speaker_status, speaker_reason = _ingest_speech(
+        (
+            words, asr_status, speaker_status, speaker_reason,
+            speaker_extractor, speaker_model, speakers,
+        ) = _ingest_speech(
             store, run, src_path, interval_ids,
             profile=profile, asr_model=asr_model,
             has_audio=has_audio, duration_ms=duration, chunk_ms=chunk_ms,
@@ -513,7 +529,7 @@ def ingest_v2(
         store.add_coverage_segment(
             run_id=run, layer="speaker", t_start_ms=0, t_end_ms=duration,
             status=speaker_status, reason=speaker_reason,
-            extractor=None if speaker_status == "skipped" else "pyannote",
+            extractor=None if speaker_status == "skipped" else speaker_extractor,
         )
 
         # ── Text: subtitles first, OCR only for uncovered shots ──────────
@@ -814,6 +830,9 @@ def ingest_v2(
             "ocr_failures": ocr_failed,
             "vision_provider": vision_provider,
             "vision_frames": vision_frames,
+            "speaker_extractor": speaker_extractor,
+            "speaker_model": speaker_model,
+            "speakers": speakers,
             "projection": "ok" if json_path else "failed",
             "counts": store.counts(),
             "coverage": store.coverage_summary(),

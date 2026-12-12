@@ -757,6 +757,30 @@ class SVAFStore:
 
     # ── Coverage ────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _validate_coverage(
+        *,
+        layer: str,
+        status: str,
+        t_start_ms: int,
+        t_end_ms: int,
+        sampled_ms: int,
+        confidence: float | None,
+        confidence_kind: str | None,
+    ) -> None:
+        if layer not in LAYERS:
+            raise StoreError(f"invalid coverage layer: {layer}")
+        if status not in STATUSES:
+            raise StoreError(f"invalid coverage status: {status}")
+        if confidence_kind is not None and confidence_kind not in CONFIDENCE_KINDS:
+            raise StoreError(f"invalid confidence_kind: {confidence_kind}")
+        if t_start_ms < 0 or t_end_ms <= t_start_ms:
+            raise StoreError(f"invalid coverage segment: [{t_start_ms}, {t_end_ms})")
+        if sampled_ms < 0 or sampled_ms > (t_end_ms - t_start_ms):
+            raise StoreError("sampled_ms must fit inside the segment")
+        if confidence is not None and not 0.0 <= float(confidence) <= 1.0:
+            raise StoreError("confidence must be in [0, 1]")
+
     def add_coverage_segment(
         self,
         *,
@@ -772,18 +796,11 @@ class SVAFStore:
         confidence_kind: str | None = None,
         extractor: str | None = None,
     ) -> None:
-        if layer not in LAYERS:
-            raise StoreError(f"invalid coverage layer: {layer}")
-        if status not in STATUSES:
-            raise StoreError(f"invalid coverage status: {status}")
-        if confidence_kind is not None and confidence_kind not in CONFIDENCE_KINDS:
-            raise StoreError(f"invalid confidence_kind: {confidence_kind}")
-        if t_start_ms < 0 or t_end_ms <= t_start_ms:
-            raise StoreError(f"invalid coverage segment: [{t_start_ms}, {t_end_ms})")
-        if sampled_ms < 0 or sampled_ms > (t_end_ms - t_start_ms):
-            raise StoreError("sampled_ms must fit inside the segment")
-        if confidence is not None and not 0.0 <= float(confidence) <= 1.0:
-            raise StoreError("confidence must be in [0, 1]")
+        self._validate_coverage(
+            layer=layer, status=status, t_start_ms=t_start_ms,
+            t_end_ms=t_end_ms, sampled_ms=sampled_ms, confidence=confidence,
+            confidence_kind=confidence_kind,
+        )
         with self._lock, self._conn:
             run = self._conn.execute(
                 "SELECT 1 FROM runs WHERE id = ?", (run_id,)
@@ -803,6 +820,50 @@ class SVAFStore:
                     status, reason, extractor, int(sampled_ms), int(observations_n),
                     confidence, confidence_kind,
                 ),
+            )
+
+    def add_coverage_segments(self, segments: list[dict]) -> None:
+        """Insert many coverage segments in one transaction."""
+        if not segments:
+            return
+        rows = []
+        run_ids: set[int] = set()
+        for segment in segments:
+            run_id = int(segment["run_id"])
+            self._validate_coverage(
+                layer=segment["layer"], status=segment["status"],
+                t_start_ms=int(segment["t_start_ms"]),
+                t_end_ms=int(segment["t_end_ms"]),
+                sampled_ms=int(segment.get("sampled_ms") or 0),
+                confidence=segment.get("confidence"),
+                confidence_kind=segment.get("confidence_kind"),
+            )
+            run_ids.add(run_id)
+            rows.append((
+                self.media_id, run_id, segment["layer"],
+                int(segment["t_start_ms"]), int(segment["t_end_ms"]),
+                segment["status"], segment.get("reason"),
+                segment.get("extractor"),
+                int(segment.get("sampled_ms") or 0),
+                int(segment.get("observations_n") or 0),
+                segment.get("confidence"), segment.get("confidence_kind"),
+            ))
+        with self._lock, self._conn:
+            for run_id in run_ids:
+                run = self._conn.execute(
+                    "SELECT 1 FROM runs WHERE id = ?", (run_id,)
+                ).fetchone()
+                if run is None:
+                    raise StoreError(f"unknown run: {run_id}")
+            self._conn.executemany(
+                """
+                INSERT INTO coverage_segments
+                  (media_id, run_id, layer, t_start_ms, t_end_ms, status,
+                   reason, extractor, sampled_ms, observations_n, confidence,
+                   confidence_kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
             )
 
     def _resolve_run_id(self, run_id: int | None = None) -> int | None:

@@ -122,8 +122,10 @@ main file. The full design is in `docs/BLUEPRINT-SVAF-v2.md`.
   when the sample found no text;
 - ffmpeg silence/activity audio events in `balanced`/`max`, stored run-scoped
   (not clipped to shot boundaries); a missing audio stream is `skipped`;
-- optional pyannote diarization in `max` (`HF_TOKEN` required), as its own
-  `speaker` coverage layer;
+- speaker diarization in `max`: pyannote when `HF_TOKEN` is present, otherwise
+  open SpeechBrain ECAPA embeddings + agglomerative clustering over VAD
+  windows (`SVAF_DIARIZER`, `SVAF_DIARIZER_THRESHOLD`); the chosen extractor and
+  model are recorded on the `speaker` coverage layer and the result.
 - opt-in vision (`--vision`, capped by `--vision-max-frames`): one frame per
   shot is `partial` with `sampled_ms`, shots beyond the cap are `missing`,
   and a provider failure is `error`, never `empty`;

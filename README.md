@@ -182,8 +182,11 @@ python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.jso
 ```
 
 Profiles: `fast` = shots + word ASR + 1 OCR frame/shot; `balanced` adds
-ffmpeg audio events and 2 OCR frames/shot; `max` adds optional pyannote
-diarization (requires `HF_TOKEN`) and 3 OCR frames/shot. Embedded and sidecar
+ffmpeg audio events and 2 OCR frames/shot; `max` adds speaker diarization and
+3 OCR frames/shot. Diarization prefers pyannote when `HF_TOKEN` is set and
+otherwise uses the open SpeechBrain ECAPA model, so `max` works without a
+token (`SVAF_DIARIZER=auto|pyannote|speechbrain|off`; `SVAF_DIARIZER_THRESHOLD`
+defaults to 0.70). Embedded and sidecar
 subtitles (`.srt`, `.vtt`, `.ass`, including `movie.vi.srt`) take priority over
 OCR; set `SVAF_SUBTITLE_LANG=vi` to pick a track when several exist. OCR runs
 only on shots not covered by subtitles and is recorded as sampled `partial`

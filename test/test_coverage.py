@@ -144,11 +144,13 @@ def test_coverage_spans_cover_the_whole_duration(tmp_path):
 
 def test_coverage_10k_segments_is_linear_and_complete(tmp_path):
     store, run = _store_with_media(tmp_path, duration_ms=10000)
-    for i in range(10000):
-        store.add_coverage_segment(
-            run_id=run, layer="text", t_start_ms=i, t_end_ms=i + 1,
-            status="complete",
-        )
+    store.add_coverage_segments([
+        {
+            "run_id": run, "layer": "text", "t_start_ms": i, "t_end_ms": i + 1,
+            "status": "complete",
+        }
+        for i in range(10000)
+    ])
     summary = store.coverage_summary()
     assert summary["text"]["ratio"] == 1.0
     assert store.coverage_gaps("text")["gaps"] == []

@@ -42,6 +42,15 @@
 - Verified a real agent-vision smoke on a 9 s clip with DeepSeek V4.1 Flash
   (10 frames): 10 shots, 28 words, 10 visual observations, vision provider
   `agent-replay`, speaker `skipped` (pyannote absent), projection 10 scenes.
+- Added `SVAFStore.add_coverage_segments` for one-transaction bulk coverage
+  writes; the 10k-segment scale test now uses it instead of 10k commits.
+- Added open speaker diarization (`svaf_diarize.py`): pyannote when `HF_TOKEN`
+  is set, otherwise SpeechBrain ECAPA embeddings + VAD windows + agglomerative
+  clustering. `max` now records the chosen extractor/model and real speaker
+  turns without a Hugging Face token.
+- Verified real two-voice diarization: **2 speakers, 8 turns, 46 words, speaker
+  coverage 1.0** (`speechbrain-ecapa`); a single-voice clip stays at one
+  speaker.
 - Verified a real 45-minute local ASR run: 1,056 words, monotonic timestamps.
 - Shot intervals export as v1 `type: "scene"`, so `ingest-v2` projections are
   readable by every v1 consumer.

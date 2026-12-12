@@ -73,14 +73,16 @@ Final: pytest -q -> 115 passed; compileall exit 0. Review verdict: Ready (no Cri
 Phase 2 deferred acceptance (E: root, HEAD + working changes)
 API ASR: new python/svaf_asr.py adds plan_asr_chunks (10 min core, 1.5 s forward overlap), chunked ffmpeg decode, word-level POST to /audio/transcriptions with 	imestamp_granularities[]=word, offset reassembly, core-boundary filtering and dedupe_words. --asr-mode api|auto plus SVAF_ASR_BASE_URL/SVAF_ASR_API_KEY/SVAF_TRANSCRIBE_MODEL; local mode remains default. v1 svaf_pipeline now uses the same chunked segment API before its local fallback (45-min files no longer upload one WAV).
 45-minute probe: synthetic 45:00 fixture -> 5 uploads, bytes [19,248,561 x4, 9,600,561], max 18.36 MB (<25 MB), words at [100, 600100, 1200100, 1800100, 2400100].
-Language sidecars: discovers movie.vi.srt/movie.en.vtt/ASS, stores language per cue, selects one track (SVAF_SUBTITLE_LANG; default prefers i, otherwise first) and warns when several exist; dedupe key is (text, language).
+Language sidecars: discovers movie.vi.srt/movie.en.vtt/ASS, stores language per cue, selects one track (SVAF_SUBTITLE_LANG; default prefers 
+i, otherwise first) and warns when several exist; dedupe key is (text, language).
 Tests: 	est_asr.py covers 45-min chunk plan, boundary dedupe, real ffmpeg decode + fake API offsets/auth/WAV bodies, missing config; 	est_extract.py covers language sidecar selection. Suite: pytest -q -> 120 passed; compileall exit 0.
 Ruling: API ASR is opt-in (pi/uto), never triggered by a vision key alone. Cost if wrong: users expecting env-key auto-use must pass a flag.
 Ruling: API word-level requires a word-capable model (default whisper-1); a segment-only response raises instead of inventing word spans. Cost if wrong: gateways that only expose segment timestamps need local fallback.
 Blocked: real credential smoke. No process/user/machine ANTHROPIC_API_KEY, OPENAI_API_KEY, HF_TOKEN, SVAF_ASR_API_KEY or SVAF_VISION_API_KEY; no pyannote/torch installed and no HF model cache. Real 45-min API + pyannote + vision runs need keys/token (and model terms acceptance) before evidence can be recorded.
 
 Phase 2 hybrid agent vision (no new keys)
-New python/svaf_agent_vision.py: ision-manifest extracts one JPEG per shot + timestamps + response schema; load_vision_replay validates the agent reply. ingest-v2 --vision-replay writes visual observations with extractor gent-vision, the agent model name, evidence and sampled partial coverage; shots without a frame are missing.
+New python/svaf_agent_vision.py: 
+ision-manifest extracts one JPEG per shot + timestamps + response schema; load_vision_replay validates the agent reply. ingest-v2 --vision-replay writes visual observations with extractor gent-vision, the agent model name, evidence and sampled partial coverage; shots without a frame are missing.
 MCP: server now exposes svaf_vision_manifest and svaf_ingest_agent_vision, so an MCP client can request frames, use its own vision model and ingest the replay. Tool count 7 -> 9; tests updated.
 Real smoke (9 s Vietnam food clip, model deepseek-v4.1-flash-1017): 10 shots, 10 frames, 28 words, 10 agent visual observations, vision provider gent-replay, visual coverage partial 0.033, audio 1.0, speaker skipped (pyannote.audio is not installed), v1 projection 10 scenes.
 45-minute local ASR real run: 1,056 words, monotonic, 496 s, 81.8 MB WAV; chunk planning also proven for the API path at 5 uploads / 18.36 MB max with a fake gateway.
@@ -88,3 +90,11 @@ Tests: agent vision manifest/replay, MCP manifest+ingest round trip, CLI manifes
 Ruling: agent vision is a replay contract, not a live provider. The agent reads local JPEGs; SVAF records model + evidence. Cost if wrong: no automatic frame analysis without an agent or API.
 Ruling: MCP tools accept local frame paths, so server and agent must share a filesystem (the current product is local-first). Cost if wrong: remote MCP deployments need a file-transfer resource later.
 Still blocked: real pyannote speaker diarization (no HF_TOKEN, pyannote/torch absent). Real hosted ASR/vision also unneeded for the hybrid path.
+
+Phase 2 real diarization (open backend)
+Installed CPU torch/torchaudio, speechbrain, scikit-learn, soundfile; ECAPA model speechbrain/spkrec-ecapa-voxceleb loads with LocalStrategy.COPY (Windows symlink privilege workaround).
+New python/svaf_diarize.py: auto backend prefers pyannote when HF_TOKEN exists, otherwise SpeechBrain ECAPA embeddings over faster-whisper VAD windows + agglomerative cosine clustering (threshold 0.70, window 1.5s/hop 0.75s), merged into speaker turns. svaf_extract.diarize_words stays as a wrapper; ingest records speaker_extractor, speaker_model, speakers and uses the extractor on the speaker coverage row.
+Real two-voice fixture (David/Zira SAPI, 19s): 2 speakers, 8 turns, 46 words, speaker coverage 1.0, extractor speechbrain-ecapa. Single-voice fixture: 1 speaker. Ingest max result records both.
+Tests: pure clustering/turn merging + real SpeechBrain two-voice test; fixtures test/fixtures/two_speakers.wav|mp4. Suite: pytest -q -> 130 passed; compileall exit 0. The 10k coverage test exposed per-insert fsync on E: (~224s); added SVAFStore.add_coverage_segments (one transaction) and switched the scale test to it.
+Ruling: SpeechBrain ECAPA is the default open diarizer; pyannote remains preferred when a token is supplied. Cost if wrong: ECAPA clustering is weaker on overlapping speech and far-field audio.
+Ruling: threshold 0.70 is tuned on two clean TTS voices; SVAF_DIARIZER_THRESHOLD exists for real corpora. Cost if wrong: noisy audio may over/under-split speakers.

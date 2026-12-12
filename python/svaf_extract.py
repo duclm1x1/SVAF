@@ -146,29 +146,10 @@ def detect_audio_events(
 # ── Speech ──────────────────────────────────────────────────────────────────
 
 def diarize_words(path: str | Path) -> list[dict]:
-    """Optional speaker diarization. Returns [] when pyannote is unavailable."""
-    try:
-        from pyannote.audio import Pipeline
-    except Exception as exc:
-        raise ExtractorUnavailable("pyannote.audio is not installed") from exc
-    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_TOKEN")
-    if not token:
-        raise ExtractorUnavailable("HF_TOKEN is required for pyannote")
-    try:
-        pipeline = Pipeline.from_pretrained(
-            "pyannote/speaker-diarization-community-1", token=token
-        )
-        diarization = pipeline(str(path))
-        return [
-            {
-                "t_start_ms": int(turn.start * 1000),
-                "t_end_ms": int(turn.end * 1000),
-                "speaker": str(speaker),
-            }
-            for turn, _, speaker in diarization.itertracks(yield_label=True)
-        ]
-    except Exception as exc:
-        raise ExtractorUnavailable(f"diarization failed: {exc}") from exc
+    """Backward-compatible speaker turns (auto backend)."""
+    from svaf_diarize import diarize_speakers
+
+    return diarize_speakers(path).turns
 
 
 # ── Subtitles ───────────────────────────────────────────────────────────────

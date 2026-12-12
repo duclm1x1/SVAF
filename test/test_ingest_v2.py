@@ -162,11 +162,16 @@ def test_max_profile_assigns_speaker(tmp_path, monkeypatch):
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [_word()])
     monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
     monkeypatch.setattr(svaf_ingest, "detect_audio_events", _silence_events)
+    from svaf_diarize import DiarizationResult
+
     monkeypatch.setattr(
-        svaf_ingest, "diarize_words",
-        lambda *_a, **_k: [
-            {"t_start_ms": 0, "t_end_ms": 9000, "speaker": "SPEAKER_00"}
-        ],
+        svaf_ingest, "diarize_speakers",
+        lambda *_a, **_k: DiarizationResult(
+            [{"t_start_ms": 0, "t_end_ms": 9000, "speaker": "SPEAKER_00"}],
+            "speechbrain-ecapa",
+            "speechbrain/spkrec-ecapa-voxceleb",
+            1,
+        ),
     )
 
     result = svaf_ingest.ingest_v2(
@@ -177,6 +182,8 @@ def test_max_profile_assigns_speaker(tmp_path, monkeypatch):
         assert store.observations(modality="speech")[0]["payload"]["speaker"] == (
             "SPEAKER_00"
         )
+    assert result["speaker_extractor"] == "speechbrain-ecapa"
+    assert result["speakers"] == 1
     assert result["coverage"]["speaker"]["ratio"] == 1.0
 
 
