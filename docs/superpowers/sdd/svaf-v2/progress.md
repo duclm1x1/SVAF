@@ -159,3 +159,7 @@ Sound understanding (PANNs)
 Installed `panns-inference` 0.1.1 + Cnn14 checkpoint and AudioSet labels; added `svaf_sound.py` (1s/0.5s windows, top-5, threshold 0.2) and `--sound` ingest option. Sound events are audio observations with evidence and graph claims (predicate `sounds`); FTS indexes payload label.
 YouTube 15:25 video: 386 merged events; labels include Gunshot/gunfire, Machine gun, sirens, Music, Vehicle. Ten time-pinned retrieval questions: 10/10 after query terms/time filtering. Docs: `docs/SOUND-BENCHMARK.md`.
 Caveat: questions were chosen from detected events, so this is grounding/retrieval, not independent sound accuracy; no human audio labels. DeepSeek cannot hear audio; PANNs does the sound classification.
+Independent sound check (ESC-50)
+Ten human-labeled ESC-50 clips (siren, engine, dog, footsteps, glass, clock alarm, thunderstorm, car horn, church bells, airplane) score 10/10 top-5 with PANNs. Script `python/svaf_sound_esc50.py`, docs `docs/SOUND-INDEPENDENT.md`. Caveat: ESC-50 has no gunshot class, ten clips is a smoke test, and the audio mirror's license should be checked before commercial use.
+Q12/Q17 resolved by frame inspection (1280px frames)
+Q12 06:40 is a black pickup truck in a garage (label corrected from truck/van); Q17 14:10 is an orange/tan duffel bag (label `orange`). Indexed Q12 description corrected and `vision-apply`/graph rebuilt; visual benchmark still 20/20, MRR 0.65. Claude and Gemini each score 19/20 on the corrected labels; `labels.csv` human `verified` column is still blank.

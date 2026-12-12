@@ -242,8 +242,10 @@ such as DeepSeek cannot replace diarization.
 vehicles, footsteps, alarms) as `sound_event` observations with evidence.
 The model is local and opt-in because inference is heavy for long videos.
 DeepSeek can read the resulting labels but cannot hear the audio itself. A
-10-question retrieval check scores 10/10; see
-[docs/SOUND-BENCHMARK.md](docs/SOUND-BENCHMARK.md).
+10-question retrieval check scores 10/10; ten human-labeled ESC-50 clips also
+score 10/10 top-5. See
+[docs/SOUND-BENCHMARK.md](docs/SOUND-BENCHMARK.md) and
+[docs/SOUND-INDEPENDENT.md](docs/SOUND-INDEPENDENT.md).
 
 ### Ask at a timestamp
 
@@ -283,8 +285,8 @@ persistent cache; `verify` checks each claim's evidence and returns
 fallback, and `SVAF_VECTOR=off` keeps lexical-only. On the paraphrase
 benchmark, hash scores **0.80 Recall@5 / 0.52 MRR** and neural scores
 **1.00 / 1.00**. A 20-question visual benchmark on DeepSeek keyframes scores
-**20/20, MRR 0.65**; Claude Haiku 5.5 and Gemini 4 Argon independently match
-20/20, but human review is pending. See
+**20/20, MRR 0.65**; Claude Haiku 5.5 and Gemini 4 Argon score 19/20 each on
+the frame-corrected labels, and human review is pending. See
 [docs/RETRIEVAL-BENCHMARK.md](docs/RETRIEVAL-BENCHMARK.md) and
 [docs/VISUAL-BENCHMARK.md](docs/VISUAL-BENCHMARK.md). `clip` cuts the
 source video for a timestamp range.

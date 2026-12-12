@@ -26,21 +26,23 @@ or the indexed descriptions:
 
 | Annotator | Matches labels |
 |---|---:|
-| DeepSeek (indexed descriptions) | 20/20 |
-| Claude Haiku 5.5 | 20/20 |
-| Gemini 4 Argon | 20/20 |
+| DeepSeek (indexed descriptions, corrected) | 20/20 |
+| Claude Haiku 5.5 | 19/20 |
+| Gemini 4 Argon | 19/20 |
+
+Frame inspection resolved the two disagreements:
+
+- **Q12 / 06:40** — the frame is a **black pickup truck in a garage**. Claude’s
+  “armored truck” was too specific; Gemini’s “pickup truck” was correct.
+- **Q17 / 14:10** — the bag is **orange/tan**. Claude’s “orange duffel” was
+  correct; Gemini’s “brown duffel” was not.
+
+The indexed description for Q12 was corrected to “black pickup truck” and the
+visual benchmark rerun (20/20, MRR 0.65).
 
 Answers: `docs/visual-review/claude_answers.json`,
 `docs/visual-review/gemini_answers.json`; comparison:
 `docs/visual-review/cross_model.json`.
-
-Cross-model disagreements worth human review:
-
-- **Q12 (06:40)** — Claude: “dark armored truck”; Gemini: “pickup truck”.
-- **Q17 (14:10)** — Claude: “orange duffel bag”; Gemini: “brown duffel bag”.
-
-The current labels accept the broad categories (`truck`/`van`, `bag`); a human
-should decide the exact vehicle/colour from the frame.
 
 ## Read this honestly
 

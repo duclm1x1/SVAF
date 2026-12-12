@@ -32,6 +32,12 @@ Questions are time-pinned (`test/fixtures/sound_qa_10.json`):
 
 **Retrieval accuracy: 10/10.**
 
+## Independent check — ESC-50
+
+Ten human-labeled ESC-50 clips (siren, engine, dog, footsteps, glass,
+clock alarm, thunderstorm, car horn, church bells, airplane) score **10/10**
+top-5. Details: `docs/SOUND-INDEPENDENT.md`.
+
 ## Read this honestly
 
 - The questions were chosen after inspecting the detected events, so this is a
@@ -42,6 +48,7 @@ Questions are time-pinned (`test/fixtures/sound_qa_10.json`):
   it is heavy for long files.
 - AudioSet labels are coarse and sometimes wrong (e.g. animal noises on game
   audio).
+- ESC-50 has no gunshot class, so gunfire accuracy is not independently tested.
 
 ## Reproduce
 

@@ -14,11 +14,15 @@ Files:
 
 Check these disagreements against the frames:
 
-- **Q12 / 06:40** — armored truck vs pickup truck.
-- **Q17 / 14:10** — orange vs brown duffel bag.
+- **Q12 / 06:40** — frame inspection: **black pickup truck** (Claude missed it,
+  Gemini got it). Label corrected to `pickup truck`.
+- **Q17 / 14:10** — frame inspection: **orange/tan duffel bag** (Claude got it,
+  Gemini said brown). Label corrected to `orange`.
 - **Q9 / 05:10** — office vs conference room (both accepted).
 - **Q4 / 00:35** — “hostages” vs “people kneeling with hands on head”.
 
+These are now specific labels; a human should still sign off the CSV. The
+cross-model check is independent but not a human review.
 The labels are about visible facts only (rooms, signs, vehicles, pickups,
 screens), so no audio or sound model is needed. DeepSeek can read the frames,
 but it cannot hear the audio; SVAF's audio understanding is ASR text plus

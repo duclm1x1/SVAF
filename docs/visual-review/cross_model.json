@@ -1,7 +1,7 @@
 {
   "summary": {
-    "claude_answers": 1.0,
-    "gemini_answers": 1.0
+    "claude_answers": 0.95,
+    "gemini_answers": 0.95
   },
   "rows": [
     {
@@ -219,15 +219,14 @@
     {
       "q": 12,
       "at": "06:40",
-      "question": "What large vehicle is in the alley?",
+      "question": "What large vehicle is in the garage?",
       "expected": [
-        "truck",
-        "van"
+        "pickup truck"
       ],
       "models": {
         "claude_answers": {
           "answer": "Dark armored truck (large black truck with roll bar)",
-          "matched": true
+          "matched": false
         },
         "gemini_answers": {
           "answer": "pickup truck",
@@ -316,8 +315,7 @@
       "at": "14:10",
       "question": "What is the player carrying?",
       "expected": [
-        "orange bag",
-        "bag"
+        "orange"
       ],
       "models": {
         "claude_answers": {
@@ -326,7 +324,7 @@
         },
         "gemini_answers": {
           "answer": "brown duffel bag",
-          "matched": true
+          "matched": false
         }
       }
     },

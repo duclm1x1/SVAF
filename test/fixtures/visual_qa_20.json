@@ -13,16 +13,17 @@
     {"at": "05:10", "question": "What room is behind the glass?", "expected": ["office", "meeting", "conference", "boardroom"]},
     {"at": "05:50", "question": "What kind of room has hostages and a guard?", "expected": ["bank lobby", "lobby"]},
     {"at": "10:50", "question": "What is hanging on the apartment wall?", "expected": ["painting", "picture"]},
-    {"at": "06:40", "question": "What large vehicle is in the alley?", "expected": ["truck", "van"]},
+    {"at": "06:40", "question": "What large vehicle is in the garage?", "expected": ["pickup truck"]},
     {"at": "07:30", "question": "What armor pickup is shown?", "expected": ["body armor", "armor"]},
     {"at": "08:20", "question": "What outfit is selected?", "expected": ["linen suit", "suit"]},
     {"at": "09:10", "question": "What road structure is overhead?", "expected": ["overpass", "highway"]},
     {"at": "10:00", "question": "What vehicle blocks the alley?", "expected": ["box truck", "truck"]},
-    {"at": "14:10", "question": "What is the player carrying?", "expected": ["orange bag", "bag"]},
+    {"at": "14:10", "question": "What is the player carrying?", "expected": ["orange"]},
     {"at": "11:40", "question": "Who is in the bank lobby?", "expected": ["hostage", "guard"]},
     {"at": "13:00", "question": "What is the player opening in the vault?", "expected": ["safe-deposit", "deposit box", "lockbox"]},
     {"at": "15:00", "question": "Whose map screen is shown?", "expected": ["jason", "lucia"]}
   ]
 }
+
 
 

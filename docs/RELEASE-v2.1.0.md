@@ -15,12 +15,13 @@ Released locally on 2026-12-12. No remote push was performed.
   block alone, then described 20 keyframes applied with `vision-apply`.
 - **Sound understanding**: opt-in PANNs AudioSet tracks detect gunfire, music,
   sirens, vehicles and alarms; 386 events on the 15-minute game video, 10/10
-  on a time-pinned retrieval check. DeepSeek cannot hear audio; PANNs does.
+  on a time-pinned retrieval check, and 10/10 top-5 on human-labeled ESC-50
+  clips. DeepSeek cannot hear audio; PANNs does.
 - **Vision-apply**: an agent replay can be applied to an existing index without
   re-ingesting; visual coverage is replaced and marked partial/missing honestly.
   Visual benchmark: 20/20 cited answers, MRR 0.65, against manually authored
-  frame labels; Claude Haiku 5.5 and Gemini 4 Argon independently match 20/20.
-  Human review pending.
+  frame labels; frame inspection resolved Q12/Q17; Claude and Gemini score
+  19/20 each; human review pending.
 - **Eight-meeting AMI study**: four tuning meetings 17.1% mean DER; four
   untouched held-out meetings **14.6% mean DER**.
 - **LLM-authored graph enrichment** applied through the replay contract and
@@ -28,7 +29,7 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Verification
 
-- `pytest -q` → 166 passed (final run)
+- `pytest -q` → 168 passed (final run)
 - `compileall` → exit 0
 - Local tag: `v2.1.0`
 

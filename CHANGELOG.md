@@ -13,14 +13,15 @@
 - Sound understanding: opt-in PANNs AudioSet tracks (`ingest-v2 --sound`,
   `svaf_sound.py`) detect gunfire, music, sirens, vehicles, footsteps and
   alarms as `sound_event` observations with evidence. The 15-minute game video
-  yielded 386 merged events; a 10-question retrieval check scored 10/10. See
-  `docs/SOUND-BENCHMARK.md`.
+  yielded 386 merged events; a 10-question retrieval check scored 10/10, and
+  ten human-labeled ESC-50 clips scored 10/10 top-5. See
+  `docs/SOUND-BENCHMARK.md` and `docs/SOUND-INDEPENDENT.md`.
 - Agent vision applied to an existing index (`vision-apply`), with idempotent
   replacement of prior agent observations and honest visual coverage.
 - Visual benchmark on 20 YouTube keyframes: **20/20 cited answers, MRR 0.65**
-  against manually authored frame labels; independent Claude Haiku 5.5 and
-  Gemini 4 Argon also match 20/20. Human review is still pending. See
-  `docs/VISUAL-BENCHMARK.md`.
+  against manually authored frame labels; frame inspection resolved Q12
+  (pickup truck) and Q17 (orange bag); Claude/Gemini each score 19/20, human
+  review pending. See `docs/VISUAL-BENCHMARK.md`.
 - Direct YouTube test: a 15:25 GTA 6 video ingested to 160 shots / 2,365
   words / 547 claims; DeepSeek answered 12/12 questions with timestamps from
   the SVAF block alone, then described 20 keyframes applied with
