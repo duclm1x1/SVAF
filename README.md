@@ -172,6 +172,8 @@ python python/svaf_cli.py vision-manifest "local.mp4" --output-dir work
 #   the AI agent reads the JPEGs, writes work/local.vision_replay.json
 python python/svaf_cli.py ingest-v2 "local.mp4" --profile max \
   --vision-replay work/local.vision_replay.json
+# or apply the replay to an existing index
+python python/svaf_cli.py vision-apply output/episode.svaf work/local.vision_replay.json
 
 # Inspect metadata and coverage
 python python/svaf_cli.py store-info output/episode.svaf
@@ -230,7 +232,8 @@ and writes a replay; `--vision-replay` stores the descriptions as visual
 observations with `extractor="agent-vision"`, evidence and sampled `partial`
 coverage. The MCP server exposes the same loop as `svaf_vision_manifest` and
 `svaf_ingest_agent_vision`, so an MCP client can do it without a separate
-vision API key.
+vision API key. `HF_TOKEN` is only for pyannote's gated speaker weights; an LLM
+such as DeepSeek cannot replace diarization.
 
 ### Ask at a timestamp
 

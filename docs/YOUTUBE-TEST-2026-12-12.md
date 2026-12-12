@@ -15,6 +15,26 @@ Duration: 15:25 (924.7 s), 720p + English audio, local ingest.
 
 No vision replay was applied; the model test used ASR + OCR + graph facts.
 
+## Visual layer from DeepSeek
+
+The downloaded video was sampled at 20 keyframes (5 s to 15:00). The current
+DeepSeek model read each frame and wrote descriptions/tags/on-screen text; these
+were applied to the existing index with `vision-apply`:
+
+- 20 visual observations, model `deepseek-v4.1-flash-1017`
+- visual coverage: 20 intervals `partial`, 613 s `missing` (honest sampling)
+- graph rebuilt: 436 entities, 833 relations, 567 claims, 37 summaries
+- `verify_graph`: ok
+
+Visual queries then returned cited descriptions, e.g.:
+
+- `00:05` → vault lockbox room, beige jacket, cigar, metal cart, `$39,000`
+- `08:20` → outfit menu, pastel linen suit, `$1,556,793`
+- `15:00` → Jason & Lucia map screen, green route, `$1,558,307`
+
+These prove the visual path and citations; they are not an independent visual
+accuracy benchmark because the same model authored the descriptions.
+
 ## DeepSeek test
 
 The current session model (DeepSeek V4.1 Flash 1017) was given only

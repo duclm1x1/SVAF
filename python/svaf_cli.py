@@ -11,6 +11,7 @@ Usage:
   python svaf_cli.py ingest <url-or-path> [--output-dir DIR] [--skip-vision] [--force]
   python svaf_cli.py ingest-v2 <source> [--profile fast|balanced|max] [--vision-replay FILE]
   python svaf_cli.py vision-manifest <source> [--output-dir DIR] [--frames-per-shot N]
+  python svaf_cli.py vision-apply <index.svaf> <replay.json>
   python svaf_cli.py answer <index> <12:35> [--window-ms 5000] [--question TEXT]
   python svaf_cli.py graph-build <index.svaf>
   python svaf_cli.py graph-query <index.svaf> <12:35>
@@ -478,6 +479,19 @@ def cmd_clip(args) -> int:
     return 0
 
 
+def cmd_vision_apply(args) -> int:
+    from svaf_agent_vision import apply_vision_replay
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        result = apply_vision_replay(store, args.replay)
+    finally:
+        store.close()
+    _emit(result, args.pretty)
+    return 0
+
+
 def cmd_graph_build(args) -> int:
     from svaf_graph import build_graph_for_path
 
@@ -631,6 +645,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--frames-per-shot", type=int, default=1)
     sp.add_argument("--width", type=int, default=1280)
     sp.set_defaults(func=cmd_vision_manifest)
+
+    sp = sub.add_parser("vision-apply")
+    sp.add_argument("index")
+    sp.add_argument("replay")
+    sp.set_defaults(func=cmd_vision_apply)
 
     sp = sub.add_parser("answer")
     sp.add_argument("index")

@@ -16,6 +16,7 @@ with any agent that can read local files and images.
 
 from __future__ import annotations
 
+import bisect
 import json
 import subprocess
 from dataclasses import dataclass, field
@@ -177,3 +178,107 @@ def load_vision_replay(path: str | Path) -> VisionReplay:
         model=str(meta.get("model") or "") or None,
         source=str(meta.get("source") or "") or None,
     )
+
+
+def apply_vision_replay(
+    store,
+    replay_path: str | Path,
+    *,
+    run_id: int | None = None,
+) -> dict:
+    """Apply an agent replay to an existing store without re-ingesting."""
+    from svaf_store import EvidenceRef
+
+    replay = load_vision_replay(replay_path)
+    resolved = store._resolve_run_id(run_id)
+    if resolved is None:
+        raise ValueError("store has no ready run")
+    intervals = store.intervals(run_id=resolved)
+    if not intervals:
+        duration = int(store.media.get("duration_ms") or 0)
+        intervals = [{"id": None, "start_ms": 0, "end_ms": duration}]
+    with store._lock, store._conn:
+        old_ids = [
+            int(row["id"]) for row in store._conn.execute(
+                "SELECT id FROM observations WHERE media_id = ? AND run_id = ?"
+                " AND modality = 'visual' AND extractor = 'agent-vision'",
+                (store.media_id, resolved),
+            ).fetchall()
+        ]
+        for observation_id in old_ids:
+            store._conn.execute(
+                "DELETE FROM observation_evidence WHERE observation_id = ?",
+                (observation_id,),
+            )
+            store._conn.execute(
+                "DELETE FROM event_observations WHERE observation_id = ?",
+                (observation_id,),
+            )
+            store._conn.execute(
+                "DELETE FROM observations WHERE id = ?", (observation_id,)
+            )
+        store._conn.execute(
+            "DELETE FROM coverage_segments WHERE run_id = ? AND layer = 'visual'",
+            (resolved,),
+        )
+    starts = [item["start_ms"] for item in intervals]
+    model = replay.model or "agent"
+    by_interval: dict[int, list[dict]] = {}
+    for frame in replay.frames:
+        index = max(
+            0,
+            min(
+                bisect.bisect_right(starts, frame["t_ms"]) - 1,
+                len(intervals) - 1,
+            ),
+        )
+        key = index
+        by_interval.setdefault(key, []).append(frame)
+    written = 0
+    for index, interval in enumerate(intervals):
+        frames = by_interval.get(index, [])
+        interval_id = interval.get("id")
+        if interval_id is not None:
+            for frame in frames:
+                written += 1
+                store.add_observation(
+                    interval_id,
+                    media_id=store.media_id, run_id=resolved,
+                    raw_t_start_ms=frame["t_ms"], raw_t_end_ms=frame["t_ms"],
+                    modality="visual", kind="description",
+                    payload={
+                        "description": frame["description"],
+                        "tags": frame["tags"],
+                        "motion_intensity": frame["motion_intensity"],
+                        "onscreen_text": frame["onscreen_text"],
+                        "provider": "agent-replay",
+                    },
+                    confidence=0.6, confidence_kind="model_score",
+                    extractor="agent-vision", extractor_version="1",
+                    model=model, time_precision="point",
+                    evidence=[EvidenceRef(
+                        modality="visual", t_start_ms=frame["t_ms"],
+                        t_end_ms=frame["t_ms"],
+                    )],
+                )
+        store.add_coverage_segment(
+            run_id=resolved, layer="visual",
+            t_start_ms=interval["start_ms"], t_end_ms=interval["end_ms"],
+            status="partial" if frames else "missing",
+            sampled_ms=(
+                min(interval["end_ms"] - interval["start_ms"],
+                    len(frames) * 33)
+                if frames else 0
+            ),
+            observations_n=len(frames),
+            extractor="agent-vision" if frames else None,
+            reason=None if frames else "no agent frame for interval",
+        )
+    store.index_search(resolved)
+    return {
+        "run_id": resolved,
+        "frames_applied": written,
+        "intervals": len(intervals),
+        "coverage": store.coverage_summary()["visual"],
+        "verification": store.verify_graph(),
+    }

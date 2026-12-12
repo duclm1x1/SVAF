@@ -12,7 +12,9 @@ Released locally on 2026-12-12. No remote push was performed.
   claims on a two-speaker clip with real ASR, diarization and graph.
 - **Direct YouTube test**: 15:25 video ingested to 160 shots / 2,365 words /
   547 claims; DeepSeek answered 12/12 questions with timestamps from the SVAF
-  block alone.
+  block alone, then described 20 keyframes applied with `vision-apply`.
+- **Vision-apply**: an agent replay can be applied to an existing index without
+  re-ingesting; visual coverage is replaced and marked partial/missing honestly.
 - **Eight-meeting AMI study**: four tuning meetings 17.1% mean DER; four
   untouched held-out meetings **14.6% mean DER**.
 - **LLM-authored graph enrichment** applied through the replay contract and
@@ -20,7 +22,7 @@ Released locally on 2026-12-12. No remote push was performed.
 
 ## Verification
 
-- `pytest -q` → 160 passed (final run)
+- `pytest -q` → 161 passed (final run)
 - `compileall` → exit 0
 - Local tag: `v2.1.0`
 

@@ -113,3 +113,30 @@ def test_ingest_consumes_agent_replay_without_api(tmp_path, monkeypatch):
         assert visual[0]["payload"]["description"] == "blue slide"
         assert visual[0]["model"] == "deepseek-v4.1-flash-1017"
         store.verify()
+
+
+def test_apply_replay_to_existing_store_is_idempotent(tmp_path):
+    from test_graph import _store
+    from svaf_agent_vision import apply_vision_replay
+
+    store = _store(tmp_path)
+    replay = tmp_path / "replay.json"
+    replay.write_text(json.dumps({
+        "model": "agent-test",
+        "frames": [
+            {"t_ms": 1000, "description": "frame one",
+             "tags": [], "onscreen_text": [], "motion_intensity": 0.0},
+            {"t_ms": 8000, "description": "frame two",
+             "tags": [], "onscreen_text": [], "motion_intensity": 0.0},
+        ],
+    }), encoding="utf-8")
+
+    first = apply_vision_replay(store, replay)
+    second = apply_vision_replay(store, replay)
+
+    assert first["frames_applied"] == 2
+    assert second["frames_applied"] == 2
+    assert len(store.observations(modality="visual")) == 3  # truth + 2
+    assert first["coverage"]["partial_sampled_ms"] > 0
+    assert first["verification"]["ok"] is True
+    store.close()

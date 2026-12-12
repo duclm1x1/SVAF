@@ -12,7 +12,9 @@
   diarization and graph: **Recall@10 1.0 / MRR 0.72**, zero uncited claims.
 - Direct YouTube test: a 15:25 GTA 6 video ingested to 160 shots / 2,365
   words / 547 claims; DeepSeek answered 12/12 questions with timestamps from
-  the SVAF block alone. See `docs/YOUTUBE-TEST-2026-12-12.md`.
+  the SVAF block alone, then described 20 keyframes applied with
+  `vision-apply` (436 entities / 833 relations / 567 claims after vision).
+  See `docs/YOUTUBE-TEST-2026-12-12.md`.
 - Eight-meeting AMI study: four tuning meetings mean **17.1% DER**; four
   untouched held-out meetings mean **14.6% DER**.
 - LLM-authored graph-enrichment payload applied through the replay contract;
