@@ -16,6 +16,13 @@
   yielded 386 merged events; a 10-question retrieval check scored 10/10, and
   ten human-labeled ESC-50 clips scored 10/10 top-5. See
   `docs/SOUND-BENCHMARK.md` and `docs/SOUND-INDEPENDENT.md`.
+- Cross-modal fusion: a timestamped answer now bundles speech, visual, OCR and
+  non-speech sound (up to six OCR lines and five AudioSet labels) with
+  citations. A 10-question, 40-fact benchmark requires all four channels in one
+  answer and scores **10/10 answers, 40/40 channel facts**. On a second,
+  different genre — a 5:31 narrated NASA explainer — the same harness scores
+  **10/10, 40/40**. See `docs/FUSION-BENCHMARK.md` and
+  `docs/SECOND-VIDEO-TEST.md`.
 - Agent vision applied to an existing index (`vision-apply`), with idempotent
   replacement of prior agent observations and honest visual coverage.
 - Visual benchmark on 20 YouTube keyframes: **20/20 cited answers, MRR 0.65**

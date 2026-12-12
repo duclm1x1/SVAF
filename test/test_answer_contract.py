@@ -72,6 +72,37 @@ def test_answer_at_1235_cites_exact_quote_observation_and_coverage(tmp_path):
     store.close()
 
 
+def test_answer_at_includes_sound_event(tmp_path):
+    store, _ = _build_truth(tmp_path)
+    run = store._resolve_run_id()
+    store.add_observation(
+        None,
+        media_id=store.media_id, run_id=run,
+        raw_t_start_ms=755000, raw_t_end_ms=756000,
+        modality="audio", kind="sound_event",
+        payload={"label": "Gunshot, gunfire", "score": 0.9},
+        confidence=0.9, confidence_kind="model_score",
+        extractor="test", extractor_version="1",
+        evidence=[EvidenceRef(
+            modality="audio", t_start_ms=755000, t_end_ms=756000
+        )],
+    )
+    store.add_coverage_segment(
+        run_id=run, layer="audio", t_start_ms=720000, t_end_ms=780000,
+        status="complete",
+    )
+
+    result = answer_at(store.db_path, "12:35")
+
+    audio = next(
+        claim for claim in result["claims"] if claim["kind"] == "audio"
+    )
+    assert audio["text"] == "Gunshot, gunfire"
+    assert audio["evidence"][0]["modality"] == "audio"
+    assert 'Sound: "Gunshot, gunfire"' in result["answer"]
+    store.close()
+
+
 def test_answer_at_gap_is_unknown_and_reports_gap(tmp_path):
     store, truth = _build_truth(tmp_path)
 

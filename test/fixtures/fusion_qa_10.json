@@ -1,0 +1,114 @@
+{
+  "questions": [
+    {
+      "at": "00:35",
+      "window_ms": 10000,
+      "question": "What shop is shown, what does the player say about the prep work, what hostage text is on screen, and what sound is playing?",
+      "required": [
+        {"channel": "visual", "any": ["clothing store", "mannequins"]},
+        {"channel": "speech", "any": ["prep work"]},
+        {"channel": "text", "any": ["HOSTAGE"]},
+        {"channel": "audio", "any": ["music"]}
+      ]
+    },
+    {
+      "at": "01:50",
+      "window_ms": 10000,
+      "question": "What is on the workbench, what does the player say to stock up on, what item name is on screen, and what sound is audible?",
+      "required": [
+        {"channel": "visual", "any": ["workbench", "sticky bomb"]},
+        {"channel": "speech", "any": ["sticky bombs"]},
+        {"channel": "text", "any": ["STICKYBOMB"]},
+        {"channel": "audio", "any": ["music"]}
+      ]
+    },
+    {
+      "at": "05:10",
+      "window_ms": 10000,
+      "question": "What room is behind the glass, what does the player say about the vault alarm, what bank message is on screen, and what sound is playing?",
+      "required": [
+        {"channel": "visual", "any": ["office", "meeting table"]},
+        {"channel": "speech", "any": ["alarm"]},
+        {"channel": "text", "any": ["EARN"]},
+        {"channel": "audio", "any": ["music"]}
+      ]
+    },
+    {
+      "at": "05:50",
+      "window_ms": 10000,
+      "question": "What does the player say about the alarm, what is visible in the bank lobby, what distance text is on screen, and what sound is heard?",
+      "required": [
+        {"channel": "visual", "any": ["hostages", "security guard"]},
+        {"channel": "speech", "any": ["alarm"]},
+        {"channel": "text", "any": ["32m", "32 m"]},
+        {"channel": "audio", "any": ["gunshot", "gunfire"]}
+      ]
+    },
+    {
+      "at": "06:40",
+      "window_ms": 10000,
+      "question": "What vehicle is parked in the garage, what does the player plan to do with it, what vehicle name is on screen, and is music playing?",
+      "required": [
+        {"channel": "visual", "any": ["pickup truck"]},
+        {"channel": "speech", "any": ["parking", "car"]},
+        {"channel": "text", "any": ["BIG BEAST"]},
+        {"channel": "audio", "any": ["music"]}
+      ]
+    },
+    {
+      "at": "08:27",
+      "window_ms": 10000,
+      "question": "What outfit is selected, what does the player say about the vault guard, what non-lethal text is on screen, and what vehicle sound is heard?",
+      "required": [
+        {"channel": "visual", "any": ["linen suit"]},
+        {"channel": "speech", "any": ["killing", "non-lethal", "non -leathal"]},
+        {"channel": "text", "any": ["Non-Lethal"]},
+        {"channel": "audio", "any": ["vehicle", "car"]}
+      ]
+    },
+    {
+      "at": "10:50",
+      "window_ms": 10000,
+      "question": "What is hanging on the apartment wall, what does the player say to grab, what safe code is on the letter, and is music playing?",
+      "required": [
+        {"channel": "visual", "any": ["painting"]},
+        {"channel": "speech", "any": ["code"]},
+        {"channel": "text", "any": ["1561"]},
+        {"channel": "audio", "any": ["music"]}
+      ]
+    },
+    {
+      "at": "12:03",
+      "window_ms": 25000,
+      "question": "What does the player say about the alarm, what is visible in the bank lobby nearby, what bank name is on screen, and what siren is heard?",
+      "required": [
+        {"channel": "visual", "any": ["hostages", "bank lobby"]},
+        {"channel": "speech", "any": ["alarm"]},
+        {"channel": "text", "any": ["LOMBANK"]},
+        {"channel": "audio", "any": ["siren"]}
+      ]
+    },
+    {
+      "at": "13:00",
+      "window_ms": 10000,
+      "question": "What is the player opening, what does the player say about the code and C4, what weapon name is on screen, and what siren is heard?",
+      "required": [
+        {"channel": "visual", "any": ["safe-deposit", "safe deposit"]},
+        {"channel": "speech", "any": ["code", "C4"]},
+        {"channel": "text", "any": ["KLOSE K17 PISTOL", "PISTOL"]},
+        {"channel": "audio", "any": ["siren"]}
+      ]
+    },
+    {
+      "at": "14:10",
+      "window_ms": 10000,
+      "question": "What is the player carrying, what does the player say about the officers, what district is on screen, and what gunfire sound is heard?",
+      "required": [
+        {"channel": "visual", "any": ["orange bag"]},
+        {"channel": "speech", "any": ["officers"]},
+        {"channel": "text", "any": ["Downtown"]},
+        {"channel": "audio", "any": ["gunshot", "cap gun"]}
+      ]
+    }
+  ]
+}

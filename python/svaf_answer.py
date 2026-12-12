@@ -150,6 +150,74 @@ def _nearest_claim(store, observations, at, kind, text_key="description"):
     }
 
 
+def _text_claims(store, observations, at, limit=6):
+    """Nearest distinct OCR lines inside the window."""
+    ordered = sorted(
+        observations,
+        key=lambda obs: (
+            abs(obs["t_start_ms"] - at),
+            -len(str(obs["payload"].get("text") or "")),
+        ),
+    )
+    claims = []
+    seen = set()
+    for item in ordered:
+        text = str(item["payload"].get("text") or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        claims.append({
+            "kind": "text",
+            "text": text,
+            "t_start_ms": item["t_start_ms"],
+            "t_end_ms": item["t_end_ms"],
+            "observation_id": item["id"],
+            "observation_ids": [item["id"]],
+            "evidence": _evidence(store, item["id"]),
+        })
+        if len(claims) >= limit:
+            break
+    return claims
+
+
+_SOUND_EXCLUDE = {
+    "speech",
+    "speech synthesizer",
+    "male speech, man speaking",
+    "narration, monologue",
+}
+
+
+def _sound_claims(store, observations, at, limit=5):
+    """Nearest distinct non-speech AudioSet labels inside the window."""
+    ordered = sorted(
+        observations, key=lambda obs: abs(obs["t_start_ms"] - at)
+    )
+    claims = []
+    seen = set()
+    for item in ordered:
+        label = str(item["payload"].get("label") or "").strip()
+        key = label.casefold()
+        if (
+            not label or key in seen
+            or key in _SOUND_EXCLUDE or "speech" in key
+        ):
+            continue
+        seen.add(key)
+        claims.append({
+            "kind": "audio",
+            "text": label,
+            "t_start_ms": item["t_start_ms"],
+            "t_end_ms": item["t_end_ms"],
+            "observation_id": item["id"],
+            "observation_ids": [item["id"]],
+            "evidence": _evidence(store, item["id"]),
+        })
+        if len(claims) >= limit:
+            break
+    return claims
+
+
 ANSWER_LAYERS = ("speech", "text", "visual")
 
 
@@ -192,6 +260,11 @@ def answer_at(
             item for item in _all_observations(store, "text")
             if _overlaps(item, start, end)
         ]
+        audio = [
+            item for item in _all_observations(store, "audio")
+            if item["kind"] == "sound_event"
+            and _overlaps(item, start, end)
+        ]
         claims = []
         speech_claim = _speech_claim(store, speech, at_ms)
         if speech_claim:
@@ -199,9 +272,8 @@ def answer_at(
         visual_claim = _nearest_claim(store, visual, at_ms, "visual")
         if visual_claim:
             claims.append(visual_claim)
-        text_claim = _nearest_claim(store, text, at_ms, "text", text_key="text")
-        if text_claim:
-            claims.append(text_claim)
+        claims.extend(_text_claims(store, text, at_ms))
+        claims.extend(_sound_claims(store, audio, at_ms))
 
         coverage = _coverage(store, start, end)
         relevant_layers = {
@@ -228,6 +300,8 @@ def answer_at(
                     parts.append(f'On screen: "{claim["text"]}"')
                 elif claim["kind"] == "text":
                     parts.append(f'On-screen text: "{claim["text"]}"')
+                elif claim["kind"] == "audio":
+                    parts.append(f'Sound: "{claim["text"]}"')
             answer = " ".join(parts)
             status = "answered" if ratios and min(ratios) >= 0.999 else "partial"
 

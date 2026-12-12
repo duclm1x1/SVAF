@@ -1,0 +1,114 @@
+{
+  "questions": [
+    {
+      "at": "00:01",
+      "window_ms": 10000,
+      "question": "What rocket stands on the pad, how many human missions did America launch, what Apollo label is on screen, and what sound is heard?",
+      "required": [
+        {"channel": "visual", "any": ["Saturn V"]},
+        {"channel": "speech", "any": ["nine human missions"]},
+        {"channel": "text", "any": ["Apollo"]},
+        {"channel": "audio", "any": ["explosion", "music"]}
+      ]
+    },
+    {
+      "at": "00:08",
+      "window_ms": 10000,
+      "question": "What Apollo launches are shown, how many men walked on the Moon, what Apollo label is on screen, and what sound is playing?",
+      "required": [
+        {"channel": "visual", "any": ["Apollo"]},
+        {"channel": "speech", "any": ["12 men"]},
+        {"channel": "text", "any": ["Apollo"]},
+        {"channel": "audio", "any": ["music"]}
+      ]
+    },
+    {
+      "at": "00:12",
+      "window_ms": 10000,
+      "question": "What are the astronauts standing beside, what is NASA's next lunar program called, what agency text is on screen, and what music is heard?",
+      "required": [
+        {"channel": "visual", "any": ["flag"]},
+        {"channel": "speech", "any": ["Artemis"]},
+        {"channel": "text", "any": ["NASA"]},
+        {"channel": "audio", "any": ["ambient music", "music"]}
+      ]
+    },
+    {
+      "at": "00:20",
+      "window_ms": 10000,
+      "question": "What vehicle is on the lunar surface, what planet does Artemis prepare for, what program name is on screen, and what music is heard?",
+      "required": [
+        {"channel": "visual", "any": ["rover"]},
+        {"channel": "speech", "any": ["Mars"]},
+        {"channel": "text", "any": ["ARTEMIS"]},
+        {"channel": "audio", "any": ["ambient music", "music"]}
+      ]
+    },
+    {
+      "at": "01:41",
+      "window_ms": 10000,
+      "question": "What spacecraft is shown, what boosters power the rocket, what agency text is on screen, and what vehicle sound is heard?",
+      "required": [
+        {"channel": "visual", "any": ["Orion", "capsule"]},
+        {"channel": "speech", "any": ["solid rocket boosters"]},
+        {"channel": "text", "any": ["NASA"]},
+        {"channel": "audio", "any": ["vehicle", "artillery"]}
+      ]
+    },
+    {
+      "at": "02:00",
+      "window_ms": 10000,
+      "question": "What planet is shown, what orbit does Orion enter, what checklist item is on screen, and what sound is heard?",
+      "required": [
+        {"channel": "visual", "any": ["Earth"]},
+        {"channel": "speech", "any": ["parking orbit"]},
+        {"channel": "text", "any": ["Deploy solar arrays"]},
+        {"channel": "audio", "any": ["musical instrument", "instrument"]}
+      ]
+    },
+    {
+      "at": "02:45",
+      "window_ms": 10000,
+      "question": "What spacecraft approaches the Moon, what approach does Artemis use, what label is on screen, and what sound is playing?",
+      "required": [
+        {"channel": "visual", "any": ["Orion"]},
+        {"channel": "speech", "any": ["staging"]},
+        {"channel": "text", "any": ["PRE-STAGING"]},
+        {"channel": "audio", "any": ["music"]}
+      ]
+    },
+    {
+      "at": "03:33",
+      "window_ms": 40000,
+      "question": "What orbit around the Moon is shown, what unique orbit does Gateway use, what distance label is on screen, and what music is heard?",
+      "required": [
+        {"channel": "visual", "any": ["orbit", "Moon"]},
+        {"channel": "speech", "any": ["halo orbit"]},
+        {"channel": "text", "any": ["932 miles"]},
+        {"channel": "audio", "any": ["music"]}
+      ]
+    },
+    {
+      "at": "04:27",
+      "window_ms": 10000,
+      "question": "What two astronauts are shown, what maneuver follows undocking from Gateway, what agency text is on screen, and what music is heard?",
+      "required": [
+        {"channel": "visual", "any": ["astronauts"]},
+        {"channel": "speech", "any": ["sling"]},
+        {"channel": "text", "any": ["NASA"]},
+        {"channel": "audio", "any": ["dubstep", "electronic music"]}
+      ]
+    },
+    {
+      "at": "05:19",
+      "window_ms": 10000,
+      "question": "What logo is shown, who is the next wave of explorers, what program name is on screen, and what music is heard?",
+      "required": [
+        {"channel": "visual", "any": ["Artemis logo", "logo"]},
+        {"channel": "speech", "any": ["men and women"]},
+        {"channel": "text", "any": ["ARTEMIS"]},
+        {"channel": "audio", "any": ["electronic music", "theme music"]}
+      ]
+    }
+  ]
+}
