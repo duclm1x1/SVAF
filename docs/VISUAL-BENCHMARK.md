@@ -44,14 +44,22 @@ Answers: `docs/visual-review/claude_answers.json`,
 `docs/visual-review/gemini_answers.json`; comparison:
 `docs/visual-review/cross_model.json`.
 
+## Human review
+
+The user reviewed the 20 labels against the frames and confirmed them on
+**2026-12-12** with no further corrections. `docs/visual-review/labels.csv`
+records `verified=yes` for all 20 rows. This is the human sign-off that was
+previously pending.
+
 ## Read this honestly
 
-- This is **not human-validated yet**. The same DeepSeek model wrote the frame
-  descriptions and the original labels; Claude/Gemini provide independent model
-  agreement, not human truth.
-- The labels are verifiable against the frames (signs, rooms, pickups); a human
-  can use `docs/visual-review/labels.csv` and the contact sheet to confirm or
-  correct them.
+- The labels are **human-confirmed**, but the retrieval benchmark is **not
+  independent of the index**: the same DeepSeek model wrote the frame
+  descriptions and the original labels. The 20/20 score measures whether the
+  indexed descriptions can be retrieved with citations, not whether an
+  independent annotator would describe every frame the same way.
+- Claude/Gemini provide independent model agreement (19/20 each), not human
+  truth; the user sign-off is the human step.
 - Visual coverage is partial: 20 of 160 intervals were sampled; 613 s are
   `missing`.
 - The questions target coarse facts, not fine spatial reasoning.

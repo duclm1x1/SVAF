@@ -21,7 +21,7 @@ Released locally on 2026-12-12. No remote push was performed.
   re-ingesting; visual coverage is replaced and marked partial/missing honestly.
   Visual benchmark: 20/20 cited answers, MRR 0.65, against manually authored
   frame labels; frame inspection resolved Q12/Q17; Claude and Gemini score
-  19/20 each; human review pending.
+  19/20 each; the user confirmed all 20 labels on 2026-12-12.
 - **Eight-meeting AMI study**: four tuning meetings 17.1% mean DER; four
   untouched held-out meetings **14.6% mean DER**.
 - **LLM-authored graph enrichment** applied through the replay contract and

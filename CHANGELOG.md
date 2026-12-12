@@ -20,8 +20,8 @@
   replacement of prior agent observations and honest visual coverage.
 - Visual benchmark on 20 YouTube keyframes: **20/20 cited answers, MRR 0.65**
   against manually authored frame labels; frame inspection resolved Q12
-  (pickup truck) and Q17 (orange bag); Claude/Gemini each score 19/20, human
-  review pending. See `docs/VISUAL-BENCHMARK.md`.
+  (pickup truck) and Q17 (orange bag); Claude/Gemini each score 19/20; the user
+  confirmed all 20 labels on 2026-12-12. See `docs/VISUAL-BENCHMARK.md`.
 - Direct YouTube test: a 15:25 GTA 6 video ingested to 160 shots / 2,365
   words / 547 claims; DeepSeek answered 12/12 questions with timestamps from
   the SVAF block alone, then described 20 keyframes applied with
