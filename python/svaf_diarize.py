@@ -17,7 +17,7 @@ from svaf_asr import ExtractorUnavailable, decode_wav
 
 DEFAULT_WINDOW_MS = 1_500
 DEFAULT_HOP_MS = 750
-DEFAULT_THRESHOLD = 0.70
+DEFAULT_THRESHOLD = 0.85
 
 
 @dataclass
@@ -195,7 +195,12 @@ def windows_to_turns(
     ]
 
 
-def _diarize_speechbrain(path: str | Path, *, duration_ms: int | None = None) -> DiarizationResult:
+def _diarize_speechbrain(
+    path: str | Path,
+    *,
+    duration_ms: int | None = None,
+    threshold: float | None = None,
+) -> DiarizationResult:
     try:
         import numpy as np
         import soundfile as sf
@@ -206,7 +211,10 @@ def _diarize_speechbrain(path: str | Path, *, duration_ms: int | None = None) ->
 
     window_ms = _env_int("SVAF_DIARIZER_WINDOW_MS", DEFAULT_WINDOW_MS)
     hop_ms = _env_int("SVAF_DIARIZER_HOP_MS", DEFAULT_HOP_MS)
-    threshold = _env_float("SVAF_DIARIZER_THRESHOLD", DEFAULT_THRESHOLD)
+    threshold = (
+        _env_float("SVAF_DIARIZER_THRESHOLD", DEFAULT_THRESHOLD)
+        if threshold is None else float(threshold)
+    )
     fd, wav_name = tempfile.mkstemp(suffix=".wav")
     os.close(fd)
     try:
@@ -271,6 +279,7 @@ def diarize_speakers(
     *,
     backend: str | None = None,
     duration_ms: int | None = None,
+    threshold: float | None = None,
 ) -> DiarizationResult:
     backend = (backend or os.environ.get("SVAF_DIARIZER", "auto")).lower()
     if backend in ("off", "none", "0", "false"):
@@ -285,7 +294,9 @@ def diarize_speakers(
             if backend == "pyannote":
                 raise
     try:
-        return _diarize_speechbrain(path, duration_ms=duration_ms)
+        return _diarize_speechbrain(
+            path, duration_ms=duration_ms, threshold=threshold
+        )
     except ExtractorUnavailable:
         if backend == "speechbrain":
             raise

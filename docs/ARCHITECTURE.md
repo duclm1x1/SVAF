@@ -80,6 +80,10 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
 | `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |
 | `python/svaf_asr.py` | Word-level ASR: local faster-whisper and chunked OpenAI-compatible API, overlap dedupe |
+| `python/svaf_diarize.py` | Speaker diarization: pyannote or open SpeechBrain ECAPA |
+| `python/svaf_agent_vision.py` | Agent vision manifest/replay contract |
+| `python/svaf_answer.py` | Deterministic cited answer at a timestamp |
+| `python/svaf_der.py` | Frame-based diarization error rate |
 | `python/svaf_ingest.py` | v2 ingest profiles (`fast`/`balanced`/`max`) writing a `.svaf` index |
 
 ## v2 full-context storage (Wave 1)

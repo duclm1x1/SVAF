@@ -11,6 +11,7 @@ Usage:
   python svaf_cli.py ingest <url-or-path> [--output-dir DIR] [--skip-vision] [--force]
   python svaf_cli.py ingest-v2 <source> [--profile fast|balanced|max] [--vision-replay FILE]
   python svaf_cli.py vision-manifest <source> [--output-dir DIR] [--frames-per-shot N]
+  python svaf_cli.py answer <index> <12:35> [--window-ms 5000] [--question TEXT]
   python svaf_cli.py summarize <svaf.json|source>
   python svaf_cli.py search <svaf.json|source> <query> [--type all|visual|transcript|text] [--max 10]
   python svaf_cli.py seek <svaf.json|source> <timestamp_ms>
@@ -360,6 +361,19 @@ def cmd_ingest_v2(args) -> int:
     return 0
 
 
+def cmd_answer(args) -> int:
+    from svaf_answer import answer_at
+
+    result = answer_at(
+        args.index,
+        args.at,
+        window_ms=args.window_ms,
+        question=args.question,
+    )
+    _emit(result, args.pretty)
+    return 0
+
+
 def cmd_vision_manifest(args) -> int:
     import os
     import shutil
@@ -489,6 +503,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--frames-per-shot", type=int, default=1)
     sp.add_argument("--width", type=int, default=1280)
     sp.set_defaults(func=cmd_vision_manifest)
+
+    sp = sub.add_parser("answer")
+    sp.add_argument("index")
+    sp.add_argument("at", help="timestamp: 12:35, 00:12:35.250, or milliseconds")
+    sp.add_argument("--window-ms", type=int, default=5000)
+    sp.add_argument("--question", default=None)
+    sp.set_defaults(func=cmd_answer)
 
     return p
 

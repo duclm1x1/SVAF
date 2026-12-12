@@ -98,3 +98,13 @@ Real two-voice fixture (David/Zira SAPI, 19s): 2 speakers, 8 turns, 46 words, sp
 Tests: pure clustering/turn merging + real SpeechBrain two-voice test; fixtures test/fixtures/two_speakers.wav|mp4. Suite: pytest -q -> 130 passed; compileall exit 0. The 10k coverage test exposed per-insert fsync on E: (~224s); added SVAFStore.add_coverage_segments (one transaction) and switched the scale test to it.
 Ruling: SpeechBrain ECAPA is the default open diarizer; pyannote remains preferred when a token is supplied. Cost if wrong: ECAPA clustering is weaker on overlapping speech and far-field audio.
 Ruling: threshold 0.70 is tuned on two clean TTS voices; SVAF_DIARIZER_THRESHOLD exists for real corpora. Cost if wrong: noisy audio may over/under-split speakers.
+Phase 0.5 12:35 vertical slice
+New `python/svaf_answer.py`: deterministic extractive answer at a timestamp; no LLM. Speech words are grouped into a quote, visual/text claims use the nearest observation, each claim carries observation_id(s), evidence, coverage ratio and gaps for the window. `unknown` when no claims or the window is a gap. CLI: `svaf_cli.py answer <index> 12:35 [--window-ms] [--question]`.
+Truth fixture `test/fixtures/truth_1235.json`: 12:00-13:00 context, exact quote "The prototype ships on Friday.", visual slide, OCR text, and a 12:40-12:42 gap. Contract tests cover answered/gap/unknown/v1 projection/CLI.
+Evidence: `pytest -q test/test_answer_contract.py` -> 6 passed.
+
+Diarization benchmark (real corpus)
+`python/svaf_der.py`: 10 ms frame DER, 250 ms collar, overlap ignored, Hungarian speaker mapping. `python/svaf_diarize_bench.py`: threshold sweep on RTTM.
+Corpus: AMI ES2002a/ES2003a Mix-Headset 5-min excerpts (4 speakers each; 175.0s / 178.9s speech). ES2002a tune 0-150s, eval 150-300s; ES2003a held-out full 0-300s.
+Results: threshold 0.55-0.90 sweep; 0.85 best with 4 hyp speakers. ES2002a DER 31.2% tune / 31.3% eval; ES2003a held-out DER 25.1%, 5 hyp speakers, 58 turns (ref 4/44). Default threshold changed 0.70 -> 0.85; two-voice fixture still 2 speakers.
+Ruling: 25-31% DER is a baseline, not production-grade; ECAPA is a verification embedding. pyannote remains preferred with HF_TOKEN; `SVAF_DIARIZER_THRESHOLD` is the tuning knob. Cost if wrong: noisy/overlap-heavy corpora need re-tuning.

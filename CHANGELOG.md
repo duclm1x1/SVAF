@@ -44,6 +44,15 @@
   `agent-replay`, speaker `skipped` (pyannote absent), projection 10 scenes.
 - Added `SVAFStore.add_coverage_segments` for one-transaction bulk coverage
   writes; the 10k-segment scale test now uses it instead of 10k commits.
+- Added `python/svaf_answer.py` and CLI `answer <index> 12:35`: deterministic
+  per-claim speech/visual/text answer with exact quote, observation id,
+  evidence, coverage-in-range and explicit gaps; `unknown` when no evidence.
+  Truth fixture `test/fixtures/truth_1235.json` covers 12:00–13:00 with a
+  12:40–12:42 gap.
+- Added `python/svaf_der.py` and `python/svaf_diarize_bench.py`: frame DER with
+  collar/overlap handling and threshold sweeps. AMI 5-minute excerpts measured
+  **31.3% DER on ES2002a** and **25.1% on held-out ES2003a** at threshold 0.85
+  (baseline, pyannote remains preferred). See `docs/DIARIZATION-BENCHMARK.md`.
 - Added open speaker diarization (`svaf_diarize.py`): pyannote when `HF_TOKEN`
   is set, otherwise SpeechBrain ECAPA embeddings + VAD windows + agglomerative
   clustering. `max` now persists speaker turns as observations with evidence,

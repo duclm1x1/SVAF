@@ -177,6 +177,9 @@ python python/svaf_cli.py ingest-v2 "local.mp4" --profile max \
 python python/svaf_cli.py store-info output/episode.svaf
 python python/svaf_cli.py store-coverage output/episode.svaf --layer text
 
+# Ask what is said/shown at 12:35 (deterministic, cited, no LLM)
+python python/svaf_cli.py answer output/episode.svaf 12:35 --question "What ships?"
+
 # Export a v1-compatible projection
 python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.json
 ```
@@ -186,7 +189,8 @@ ffmpeg audio events and 2 OCR frames/shot; `max` adds speaker diarization and
 3 OCR frames/shot. Diarization prefers pyannote when `HF_TOKEN` is set and
 otherwise uses the open SpeechBrain ECAPA model, so `max` works without a
 token (`SVAF_DIARIZER=auto|pyannote|speechbrain|off`; `SVAF_DIARIZER_THRESHOLD`
-defaults to 0.70). Embedded and sidecar
+defaults to 0.85; measured DER is in
+[docs/DIARIZATION-BENCHMARK.md](docs/DIARIZATION-BENCHMARK.md)). Embedded and sidecar
 subtitles (`.srt`, `.vtt`, `.ass`, including `movie.vi.srt`) take priority over
 OCR; set `SVAF_SUBTITLE_LANG=vi` to pick a track when several exist. OCR runs
 only on shots not covered by subtitles and is recorded as sampled `partial`
@@ -216,6 +220,15 @@ observations with `extractor="agent-vision"`, evidence and sampled `partial`
 coverage. The MCP server exposes the same loop as `svaf_vision_manifest` and
 `svaf_ingest_agent_vision`, so an MCP client can do it without a separate
 vision API key.
+
+### Ask at a timestamp
+
+`answer <index> 12:35` is the deterministic “12:35” contract: no LLM, no
+free-form summary. It returns per-claim speech/visual/text with the exact
+stored quote, `observation_id`, evidence, and the coverage ratio plus gaps for
+the requested window. If the window is a gap or has no observations, the
+answer is `unknown` and the gap is reported. See
+`test/fixtures/truth_1235.json` and `test/test_answer_contract.py`.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 
@@ -274,6 +287,7 @@ SVAF/
 │   ├── svaf_store.py         # v2 SQLite index (runs, coverage, evidence)
 │   ├── svaf_extract.py       # Phase 2 extractors (shots, ASR, OCR, audio)
 │   ├── svaf_asr.py           # chunked word ASR (local + API, overlap dedupe)
+│   ├── svaf_answer.py        # deterministic cited answer at a timestamp
 │   ├── svaf_ingest.py        # v2 ingest profiles
 │   └── svaf_v1_compat.py     # v1 JSON ↔ v2 store bridge
 ├── src/                      # Dive-Agent plugin (TypeScript)
