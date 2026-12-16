@@ -323,6 +323,18 @@ tracks are built with `svaf actions-build index.svaf` and queried with
 `svaf tracks index.svaf --action drive`. Tracks are lexical/heuristic and carry
 a motion score and evidence.
 
+### Local web player
+
+`svaf web output/episode.svaf --port 8765` opens a local player: timeline,
+question box, clickable cited claims, source-frame inspection and coverage.
+See [docs/WEB-PLAYER.md](docs/WEB-PLAYER.md).
+
+### Vietnamese queries
+
+Vietnamese questions are expanded to English retrieval terms while keeping
+Latin entities; set `SVAF_VECTOR_MODEL` to a multilingual embedding model for
+broader semantic search. See [docs/VIETNAMESE.md](docs/VIETNAMESE.md).
+
 ### OAuth hosted connector
 
 HTTP MCP can run as an OAuth 2.1 resource server behind any OIDC provider. See
@@ -373,7 +385,9 @@ three-genre, one-call read benchmark (game, NASA explainer, NASA briefing)
 scores **30/30 with 100% timestamp citations**. See
 [docs/RETRIEVAL-BENCHMARK.md](docs/RETRIEVAL-BENCHMARK.md),
 [docs/VISUAL-BENCHMARK.md](docs/VISUAL-BENCHMARK.md) and
-[docs/MULTIGENRE-BENCHMARK.md](docs/MULTIGENRE-BENCHMARK.md). `clip` cuts the
+[docs/MULTIGENRE-BENCHMARK.md](docs/MULTIGENRE-BENCHMARK.md). A separate
+held-out 10-question split scores **10/10** at budgets 600–4000 with 100%
+timestamp citations; see [docs/HELDOUT-EVAL.md](docs/HELDOUT-EVAL.md). `clip` cuts the
 source video for a timestamp range.
 
 MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):

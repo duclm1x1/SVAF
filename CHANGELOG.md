@@ -14,6 +14,10 @@
 - Prewarm (`SVAF_PREWARM`) and background ingest jobs
   (`svaf_ingest_async` / `svaf_job_status`).
 - 15 canonical MCP tools (23 total); OpenAI/Gemini schemas regenerated.
+- Local web player (`svaf web index.svaf`) with timeline, query, clickable
+  timestamps, frame inspection and coverage.
+- Held-out 10-question evaluation + context-budget calibration (10/10 at
+  600–4000 tokens); Vietnamese query expansion fixture and docs.
 - Release notes: `docs/RELEASE-v3.0.0.md`.
 
 ## 2.1.0 — 2026-12-12

@@ -1,0 +1,7 @@
+[
+  {"genre": "explainer", "question": "Ba phần của Orion là gì?", "expected": ["crew module", "service module"]},
+  {"genre": "explainer", "question": "Tên lửa nào đưa phi hành gia lên mặt trăng?", "expected": ["rocket", "moon"]},
+  {"genre": "game", "question": "Có tiếng súng không?", "expected": ["gunshot", "gunfire"]},
+  {"genre": "game", "question": "Ngân hàng nào bị cướp?", "expected": ["lombank", "bank"]},
+  {"genre": "briefing", "question": "Có chuyện gì với nhiệt độ thủy lực?", "expected": ["hydraulic", "temperature"]}
+]

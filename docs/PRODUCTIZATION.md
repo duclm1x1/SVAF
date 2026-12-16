@@ -72,6 +72,9 @@ tools, not the legacy v1 family.
 - `svaf_look` returns actual source frames as image content plus the claims
   around the timestamp.
 - `svaf_build_tracks` / `svaf_tracks` provide temporal action spans.
+- `svaf web index.svaf` serves the local web player; see `docs/WEB-PLAYER.md`.
+- Held-out evaluation: `python/svaf_eval.py`; `docs/HELDOUT-EVAL.md`.
+- Vietnamese query expansion: `docs/VIETNAMESE.md`.
 - `SVAF_PREWARM` (default on) warms the neural vector model at server start.
 - `svaf_ingest_async` + `svaf_job_status` run long ingests in the background.
 
@@ -104,7 +107,7 @@ sibling v2 index is imported into a temporary store.
 
 ## Verification
 
-- `pytest -q` → 189 tests
+- `pytest -q` → 192 tests
 - wheel build + console-script smoke test
 - HTTP 401 without bearer token; 200 with token; OAuth JWT + metadata tests
 - inline MCP image content smoke test

@@ -198,3 +198,8 @@ Added OAuth 2.1 resource-server auth: JWT/JWKS validation, `/.well-known/oauth-p
 Added prewarm (`svaf_prewarm.py`, `SVAF_PREWARM`) and background ingest jobs (`svaf_ingest_async`/`svaf_job_status`) with tests.
 Canonical tools 15 / MCP tools 23; schemas regenerated. Benchmark remains 30/30 (game/explainer/briefing), 100% timestamp citations. Full suite 189 passed; compile clean. Docker CI job added (local Docker unavailable).
 Bumped version to 3.0.0; release notes `docs/RELEASE-v3.0.0.md`.
+v3 production polish: web player, held-out eval, Vietnamese
+Added local Starlette web player (`svaf_web.py`, CLI `web`): range-streamed video, event timeline, cited query box, clickable timestamps, frame inspection and coverage bar; TestClient test.
+Added held-out 10-question eval (`heldout_10.json`, `svaf_eval.py`) with budget curve: 10/10 at budgets 600/1200/2500/4000, 100% timestamp citations; two fixture timestamp mistakes corrected after first run and documented.
+Added Vietnamese query expansion (`svaf_multilingual.py`, glossary + Latin entity preservation) and fixture `vietnamese_qa.json`; query uses expanded retrieval; tested with vector off/hash. Docs WEB-PLAYER.md, HELDOUT-EVAL.md, VIETNAMESE.md.
+Full suite 192 passed; wheel 3.0.0 built (139,399 bytes).

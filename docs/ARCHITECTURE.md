@@ -87,6 +87,9 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_look.py` | Source-frame inspection at a timestamp |
 | `python/svaf_actions.py` | Temporal action tracks from shot evidence |
 | `python/svaf_prewarm.py` | Background neural-model prewarm |
+| `python/svaf_web.py` | Local web player (timeline, query, frame inspect) |
+| `python/svaf_eval.py` | Held-out evaluation + budget calibration |
+| `python/svaf_multilingual.py` | Vietnamese query expansion |
 | `python/svaf_read_bench.py` | Three-genre one-call read benchmark |
 | `python/svaf_export_schemas.py` | OpenAI/Gemini function schemas from MCP tools |
 | `python/svaf_graph.py` | Phase 3 fusion: events, entities, relations, claims, summaries |

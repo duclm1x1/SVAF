@@ -1,0 +1,12 @@
+[
+  {"genre": "game", "at": "00:05", "question": "What is the player smoking inside the vault?", "expected": ["cigar"]},
+  {"genre": "game", "at": "01:15", "question": "What unlocks security vans and what does a tip cost?", "expected": ["marnie", "10k"]},
+  {"genre": "game", "at": "03:50", "question": "What does the door sign say in the bank alley?", "expected": ["business access only"]},
+  {"genre": "explainer", "at": "00:40", "question": "What are the three parts of Orion?", "expected": ["crew module", "service module", "launch abort"]},
+  {"genre": "explainer", "at": "00:33", "question": "How far is the Moon and how long is the journey?", "expected": ["240,000", "3 day"]},
+  {"genre": "explainer", "at": "04:12", "question": "What does the lunar lander do?", "expected": ["surface", "gateway"]},
+  {"genre": "briefing", "at": "00:14", "question": "What temperature problem is described?", "expected": ["hydraulic", "temperature"]},
+  {"genre": "briefing", "at": "00:49", "question": "Who is speaking at the briefing?", "expected": ["official", "speaker"]},
+  {"genre": "briefing", "at": "00:30", "question": "What is the woman at the console wearing?", "expected": ["headset", "sweater"]},
+  {"genre": "briefing", "at": "02:24", "question": "What does the map show?", "expected": ["map", "trajectory"]}
+]

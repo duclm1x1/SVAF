@@ -57,7 +57,11 @@ def build_context(
     claims = []
     if question:
         result = query(store, question, at=at, top_k=20)
-        claims = result["claims"]
+        claims = [
+            claim for claim in result["claims"]
+            if claim.get("kind") != "observation"
+            or len(str(claim.get("text") or "")) >= 60
+        ] or result["claims"]
         lines.append(f"question: {question}")
         if result.get("at_ms") is not None:
             lines.append(f"at: {format_timestamp(result['at_ms'])}")

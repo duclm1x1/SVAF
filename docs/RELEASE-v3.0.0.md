@@ -12,6 +12,14 @@ layer** for any LLM.
   timeline per shot (walk, run, drive, shoot, launch, dock, splashdown, …) with
   motion score, merged spans and evidence; `svaf_tracks` filters by action,
   time or motion. Tracks are lexical/heuristic and labeled as such.
+- **Local web player.** `svaf web index.svaf` serves a timeline, cited
+  question box, clickable timestamps, source-frame inspection and coverage.
+- **Held-out evaluation + budget calibration.** 10-question held-out split
+  (game/explainer/briefing) scores **10/10** at budgets 600–4000, 100%
+  timestamp citations. See `docs/HELDOUT-EVAL.md`.
+- **Vietnamese multilingual layer.** Query expansion for common Vietnamese
+  terms + Latin entities; fixture `test/fixtures/vietnamese_qa.json`; docs
+  `docs/VIETNAMESE.md`.
 - **OAuth 2.1 hosted connector auth.** HTTP MCP runs as an OAuth resource server
   with JWKS/JWT validation, protected-resource metadata and `WWW-Authenticate`
   discovery. Static `SVAF_MCP_TOKEN` remains for local/simple clients.
@@ -48,7 +56,7 @@ authorization server and put TLS in front.
 
 ## Verification
 
-- `pytest -q` → 189 passed
+- `pytest -q` → 192 passed
 - `compileall` → exit 0
 - OAuth metadata + static bearer tests pass
 - `svaf_look` returns MCP `ImageContent`; action tracks tested

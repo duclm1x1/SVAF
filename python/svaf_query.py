@@ -213,8 +213,11 @@ def query(
     top_k: int = 10,
 ) -> dict:
     at_ms = parse_timestamp(at) if at is not None else _time_in_question(question)
+    from svaf_multilingual import expand_question
+
+    retrieval_question = expand_question(question)
     retrieved = retrieve(
-        store, question, top_k=top_k, at_ms=at_ms, window_ms=window_ms
+        store, retrieval_question, top_k=top_k, at_ms=at_ms, window_ms=window_ms
     )
     claims = []
     seen_text = set()

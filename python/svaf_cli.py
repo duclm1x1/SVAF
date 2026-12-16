@@ -415,6 +415,13 @@ def cmd_look(args) -> int:
     return 0
 
 
+def cmd_web(args) -> int:
+    from svaf_web import run
+
+    run(args.index, host=args.host, port=args.port)
+    return 0
+
+
 def cmd_actions_build(args) -> int:
     from svaf_actions import build_action_tracks
     from svaf_store import SVAFStore
@@ -785,6 +792,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--output-dir", default=None)
     sp.add_argument("--question", default=None)
     sp.set_defaults(func=cmd_look)
+
+    sp = sub.add_parser("web")
+    sp.add_argument("index")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8765)
+    sp.set_defaults(func=cmd_web)
 
     sp = sub.add_parser("actions-build")
     sp.add_argument("index")
