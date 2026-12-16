@@ -191,3 +191,10 @@ Portable vision: `svaf_vision_manifest(inline_images=true)` returns MCP ImageCon
 Distribution: `pyproject.toml` wheel (`svaf`, `svaf-mcp`, `svaf-schemas`), Dockerfile + compose, bearer-token HTTP with non-loopback refusal, OpenAI + Gemini schemas (10 canonical tools). Wheel build and console-script smoke test pass; HTTP 401/200 auth test passes. Docker build not run (Docker unavailable).
 Benchmark: briefing fixture (`test/fixtures/read_briefing_10.json`) adds a third genre (NASA Columbia briefing, 2:27, 11 shots, 188 words, 11 visual frames). `svaf_read_bench.py`: 30/30, 100% timestamp citations across game/explainer/briefing. Caveat: pre-registered but authored from the videos; game/NASA fixtures were tuned earlier.
 Full suite 183 passed; compile clean.
+SVAF v3 core
+Added `svaf_look` (CLI `look`, MCP `svaf_look`): extracts actual source frames around a timestamp, returns claims + MCP ImageContent for visual verification; live-tested on NASA (TextContent + 2 ImageContent).
+Added `svaf_actions` action tracks (`actions-build`/`tracks`, MCP `svaf_build_tracks`/`svaf_tracks`): heuristic lexicon over shot evidence with motion score, merged spans and evidence. Built on NASA (50 tracks), briefing (9), GTA (157); caveat lexical false positives.
+Added OAuth 2.1 resource-server auth: JWT/JWKS validation, `/.well-known/oauth-protected-resource`, `WWW-Authenticate` discovery, static token alongside; tests cover metadata + RS256 JWT. `docs/OAUTH.md`.
+Added prewarm (`svaf_prewarm.py`, `SVAF_PREWARM`) and background ingest jobs (`svaf_ingest_async`/`svaf_job_status`) with tests.
+Canonical tools 15 / MCP tools 23; schemas regenerated. Benchmark remains 30/30 (game/explainer/briefing), 100% timestamp citations. Full suite 189 passed; compile clean. Docker CI job added (local Docker unavailable).
+Bumped version to 3.0.0; release notes `docs/RELEASE-v3.0.0.md`.

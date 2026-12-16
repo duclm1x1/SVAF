@@ -397,6 +397,53 @@ def cmd_query(args) -> int:
     return 0
 
 
+def cmd_look(args) -> int:
+    from svaf_look import look_frames
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        result = look_frames(
+            store, args.at,
+            window_ms=args.window_ms, frames=args.frames,
+            max_width=args.max_width, output_dir=args.output_dir,
+            question=args.question,
+        )
+    finally:
+        store.close()
+    _emit(result, args.pretty)
+    return 0
+
+
+def cmd_actions_build(args) -> int:
+    from svaf_actions import build_action_tracks
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        result = build_action_tracks(store, run_id=args.run_id)
+    finally:
+        store.close()
+    _emit(result, args.pretty)
+    return 0
+
+
+def cmd_tracks(args) -> int:
+    from svaf_actions import query_tracks
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        result = query_tracks(
+            store, action=args.action, min_motion=args.min_motion,
+            start_ms=args.start_ms, end_ms=args.end_ms, run_id=args.run_id,
+        )
+    finally:
+        store.close()
+    _emit(result, args.pretty)
+    return 0
+
+
 def cmd_zoom(args) -> int:
     from svaf_query import zoom
     from svaf_store import SVAFStore
@@ -728,6 +775,30 @@ def build_parser() -> argparse.ArgumentParser:
                     help="comma-separated modalities")
     sp.add_argument("--max-items", type=int, default=50)
     sp.set_defaults(func=cmd_zoom)
+
+    sp = sub.add_parser("look")
+    sp.add_argument("index")
+    sp.add_argument("at")
+    sp.add_argument("--window-ms", type=int, default=3000)
+    sp.add_argument("--frames", type=int, default=4)
+    sp.add_argument("--max-width", type=int, default=1280)
+    sp.add_argument("--output-dir", default=None)
+    sp.add_argument("--question", default=None)
+    sp.set_defaults(func=cmd_look)
+
+    sp = sub.add_parser("actions-build")
+    sp.add_argument("index")
+    sp.add_argument("--run-id", type=int, default=None)
+    sp.set_defaults(func=cmd_actions_build)
+
+    sp = sub.add_parser("tracks")
+    sp.add_argument("index")
+    sp.add_argument("--action", default=None)
+    sp.add_argument("--min-motion", type=float, default=0.0)
+    sp.add_argument("--start-ms", type=int, default=None)
+    sp.add_argument("--end-ms", type=int, default=None)
+    sp.add_argument("--run-id", type=int, default=None)
+    sp.set_defaults(func=cmd_tracks)
 
     sp = sub.add_parser("verify")
     sp.add_argument("index")

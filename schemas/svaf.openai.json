@@ -78,6 +78,86 @@
   {
     "type": "function",
     "function": {
+      "name": "svaf_ingest_async",
+      "description": "Start a long ingest job in the background and return a job id.",
+      "parameters": {
+        "properties": {
+          "input": {
+            "description": "Video URL or local file path.",
+            "minLength": 3,
+            "title": "Input",
+            "type": "string"
+          },
+          "output_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Dir"
+          },
+          "profile": {
+            "default": "balanced",
+            "enum": [
+              "fast",
+              "balanced",
+              "max"
+            ],
+            "title": "Profile",
+            "type": "string"
+          },
+          "sound": {
+            "default": false,
+            "title": "Sound",
+            "type": "boolean"
+          },
+          "asr_mode": {
+            "default": "local",
+            "enum": [
+              "local",
+              "api",
+              "auto"
+            ],
+            "title": "Asr Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "title": "svaf_ingest_asyncArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_job_status",
+      "description": "Return the status/result of a background ingest job.",
+      "parameters": {
+        "properties": {
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "svaf_job_statusArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "svaf_read",
       "description": "Return one compact, cited `<video_content>` block for any LLM.\n\nUse this as the default tool for chat models. It includes metadata,\ncoverage, cited facts (when a question is given) or a timeline, and gaps.\n",
       "parameters": {
@@ -127,6 +207,68 @@
           "index"
         ],
         "title": "svaf_readArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_look",
+      "description": "Open actual source frames at a timestamp as MCP image content.\n\nUse this to verify or extend `svaf_read`: the text block contains the\nclaims around the timestamp, followed by the JPEG frames in chronological\norder. A multimodal model can compare the caption with the pixels.\n",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "title": "Index",
+            "type": "string"
+          },
+          "at": {
+            "description": "Timestamp: 12:35 or milliseconds.",
+            "title": "At",
+            "type": "string"
+          },
+          "window_ms": {
+            "default": 3000,
+            "maximum": 120000,
+            "minimum": 0,
+            "title": "Window Ms",
+            "type": "integer"
+          },
+          "frames": {
+            "default": 4,
+            "maximum": 12,
+            "minimum": 1,
+            "title": "Frames",
+            "type": "integer"
+          },
+          "max_width": {
+            "default": 1280,
+            "maximum": 1920,
+            "minimum": 160,
+            "title": "Max Width",
+            "type": "integer"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional question to focus the claims.",
+            "title": "Question"
+          }
+        },
+        "required": [
+          "index",
+          "at"
+        ],
+        "title": "svaf_lookArguments",
         "type": "object"
       }
     }
@@ -341,6 +483,96 @@
           "index"
         ],
         "title": "svaf_coverageArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_build_tracks",
+      "description": "Build lightweight action tracks from each shot's evidence.",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "title": "Index",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "title": "svaf_build_tracksArguments",
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "svaf_tracks",
+      "description": "Return merged action spans with timestamps, motion and evidence.",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "title": "Index",
+            "type": "string"
+          },
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional action filter, e.g. run, drive, launch.",
+            "title": "Action"
+          },
+          "min_motion": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Motion",
+            "type": "number"
+          },
+          "start_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Start Ms"
+          },
+          "end_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "End Ms"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "title": "svaf_tracksArguments",
         "type": "object"
       }
     }

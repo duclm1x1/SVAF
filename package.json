@@ -1,7 +1,7 @@
 {
   "name": "@dive/svaf-video-reader",
   "role": "ring",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "SVAF — Semantic Video Abstraction Format. A Dive-Agent plugin (T4 tools + T1 skill) and an MCP server that turns any video into a token-efficient, AI-queryable index.",
   "type": "module",
   "license": "MIT",

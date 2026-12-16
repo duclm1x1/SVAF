@@ -32,6 +32,11 @@ def test_lists_flat_tool_schemas():
 
     assert names == {
         "svaf_ingest",
+        "svaf_ingest_async",
+        "svaf_job_status",
+        "svaf_look",
+        "svaf_build_tracks",
+        "svaf_tracks",
         "svaf_read",
         "svaf_answer",
         "svaf_coverage",

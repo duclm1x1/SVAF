@@ -1,7 +1,7 @@
 services:
   svaf:
     build: .
-    image: svaf:2.1.0
+    image: svaf:3.0.0
     ports:
       - "8090:8090"
     environment:

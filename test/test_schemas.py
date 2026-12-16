@@ -9,7 +9,7 @@ def test_openai_and_gemini_schemas_are_present():
     gemini = json.loads((ROOT / "svaf.gemini.json").read_text(encoding="utf-8"))
 
     names = {item["function"]["name"] for item in openai}
-    assert len(names) == 10
+    assert len(names) == 15
     assert "svaf_read" in names
     assert "svaf_ingest" in names
     assert {

@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.0.0 — 2026-12-16
+
+### Added
+- `svaf_look`: on-demand source frames at a timestamp returned as MCP image
+  content alongside claims for visual verification (CLI `look`).
+- Temporal action tracks: `svaf_build_tracks` / `svaf_tracks` (CLI
+  `actions-build` / `tracks`) with action lexicon, motion score, merged spans
+  and evidence.
+- OAuth 2.1 resource-server auth for hosted connectors: JWKS/JWT verification,
+  protected-resource metadata, `WWW-Authenticate` discovery, static bearer
+  fallback. See `docs/OAUTH.md`.
+- Prewarm (`SVAF_PREWARM`) and background ingest jobs
+  (`svaf_ingest_async` / `svaf_job_status`).
+- 15 canonical MCP tools (23 total); OpenAI/Gemini schemas regenerated.
+- Release notes: `docs/RELEASE-v3.0.0.md`.
+
 ## 2.1.0 — 2026-12-12
 
 ### Added

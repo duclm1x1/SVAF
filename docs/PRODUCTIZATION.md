@@ -1,6 +1,6 @@
 # Productization — install, host, connect any LLM
 
-SVAF v2.1.0 ships as a Python package, a wheel, a Docker image, a CLI and an MCP
+SVAF v3.0.0 ships as a Python package, a wheel, a Docker image, a CLI and an MCP
 server. The canonical LLM surface is `svaf_read`; the canonical ingest is
 `svaf_ingest`.
 
@@ -64,8 +64,22 @@ or tunnel); the server does not terminate TLS itself.
 | DeepSeek / any agent | MCP, CLI, or Python API |
 
 Schemas are generated at `schemas/svaf.openai.json` and
-`schemas/svaf.gemini.json` with `svaf-schemas`. They expose the 10 canonical
+`schemas/svaf.gemini.json` with `svaf-schemas`. They expose the 15 canonical
 tools, not the legacy v1 family.
+
+## Look, tracks, prewarm, jobs
+
+- `svaf_look` returns actual source frames as image content plus the claims
+  around the timestamp.
+- `svaf_build_tracks` / `svaf_tracks` provide temporal action spans.
+- `SVAF_PREWARM` (default on) warms the neural vector model at server start.
+- `svaf_ingest_async` + `svaf_job_status` run long ingests in the background.
+
+## OAuth 2.1
+
+Set `SVAF_OAUTH_ISSUER`, `SVAF_OAUTH_JWKS_URL`, `SVAF_OAUTH_AUDIENCE` and
+`SVAF_OAUTH_RESOURCE` to run HTTP MCP as an OAuth resource server; see
+`docs/OAUTH.md`. Static `SVAF_MCP_TOKEN` can run alongside OAuth.
 
 ## Vision without a shared filesystem
 
@@ -90,8 +104,9 @@ sibling v2 index is imported into a temporary store.
 
 ## Verification
 
-- `pytest -q` → 183 tests
+- `pytest -q` → 189 tests
 - wheel build + console-script smoke test
-- HTTP 401 without bearer token; 200 with token
+- HTTP 401 without bearer token; 200 with token; OAuth JWT + metadata tests
 - inline MCP image content smoke test
+- `svaf_look` image content + action-track tests
 - three-genre read benchmark: `docs/MULTIGENRE-BENCHMARK.md`

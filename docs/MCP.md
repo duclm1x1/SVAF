@@ -9,12 +9,17 @@ using the MCP Python SDK **2.x** (`mcp>=2,<3`).
 | Tool | Purpose |
 |---|---|
 | `svaf_ingest` | Build a v2 `.svaf` index (profile, sound, ASR, optional replay) |
+| `svaf_ingest_async` | Start a background ingest job and return a job id |
+| `svaf_job_status` | Check queued/running/completed/failed job status |
 | `svaf_read` | One-call, token-budgeted `<video_content>` context with citations and gaps |
+| `svaf_look` | Actual source frames at a timestamp as MCP image content + claims |
 | `svaf_query_video` | Hybrid retrieval + cited claims at an optional timestamp |
 | `svaf_answer` | Deterministic cited answer at a timestamp |
 | `svaf_zoom_video` | Observations, claims and coverage around one timestamp |
 | `svaf_verify_video` | Verify each claim against its evidence |
 | `svaf_coverage` | Per-layer coverage plus missing/error gaps |
+| `svaf_build_tracks` | Build temporal action tracks from shot evidence |
+| `svaf_tracks` | Query action spans by action, time or motion |
 | `svaf_vision_manifest` | Frames (paths or inline MCP images) + replay schema |
 | `svaf_apply_vision` | Apply an inline or file replay to an existing index |
 | `svaf_clip_video` | Cut the source video to a timestamp range |
@@ -105,9 +110,12 @@ macOS/Linux use `<ABSOLUTE_PATH_TO_REPO>/.venv/bin/python`.
 ## HTTP auth
 
 Set `SVAF_MCP_TOKEN` to require `Authorization: Bearer <token>` on every HTTP
-request. Without it, HTTP binds to loopback only; binding to `0.0.0.0` without a
-token is refused unless `SVAF_MCP_ALLOW_INSECURE=1`. Put TLS in front for a
-public deployment.
+request. For OAuth 2.1 / OIDC connectors set `SVAF_OAUTH_ISSUER`,
+`SVAF_OAUTH_JWKS_URL`, `SVAF_OAUTH_AUDIENCE` and
+`SVAF_OAUTH_RESOURCE`; see `docs/OAUTH.md`. Static token and OAuth can be enabled
+together. Without auth, HTTP binds to loopback only; binding to `0.0.0.0`
+without a token or OAuth is refused unless `SVAF_MCP_ALLOW_INSECURE=1`. Put TLS
+in front for a public deployment.
 
 ## Inline images and replay
 

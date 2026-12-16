@@ -24,12 +24,16 @@ Env vars:
 import contextlib
 import asyncio
 import base64
+import concurrent.futures
 import json
 import os
 import re
 import shutil
 import sys
 import tempfile
+import threading
+import time
+import uuid
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
 
@@ -58,7 +62,7 @@ VISION_MODEL = os.environ.get("SVAF_VISION_MODEL", "claude-haiku-4-5-20251001")
 
 mcp = MCPServer(
     "svaf_mcp",
-    version="2.1.0",
+    version="3.0.0",
     subscriptions=False,
     instructions=(
         "SVAF turns video into a cited v2 evidence index. Call `svaf_ingest` "
@@ -146,6 +150,98 @@ def _open_store(path_or_url: str):
         store.close()
         if cleanup_dir is not None:
             shutil.rmtree(cleanup_dir, ignore_errors=True)
+
+
+_JOBS: dict[str, dict] = {}
+_JOB_LOCK = threading.Lock()
+_JOB_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
+    max_workers=2, thread_name_prefix="svaf-job"
+)
+
+
+def _run_ingest_job(job_id: str, kwargs: dict) -> None:
+    from svaf_ingest import ingest_v2
+
+    with _JOB_LOCK:
+        _JOBS[job_id]["status"] = "running"
+        _JOBS[job_id]["started_at"] = time.time()
+    try:
+        result = ingest_v2(**kwargs)
+        with _JOB_LOCK:
+            _JOBS[job_id]["status"] = "completed"
+            _JOBS[job_id]["result"] = result
+            _JOBS[job_id]["finished_at"] = time.time()
+    except Exception as exc:  # noqa: BLE001 - reported through job status
+        with _JOB_LOCK:
+            _JOBS[job_id]["status"] = "failed"
+            _JOBS[job_id]["error"] = str(exc)
+            _JOBS[job_id]["finished_at"] = time.time()
+
+
+@mcp.tool(
+    name="svaf_ingest_async",
+    annotations=ToolAnnotations(
+        title="Start Background SVAF Ingest",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=True,
+    ),
+)
+async def svaf_ingest_async(
+    input: Annotated[
+        str,
+        Field(min_length=3, description="Video URL or local file path."),
+    ],
+    output_dir: Annotated[Optional[str], Field()] = None,
+    profile: Annotated[Literal["fast", "balanced", "max"], Field()] = "balanced",
+    sound: Annotated[bool, Field()] = False,
+    asr_mode: Annotated[
+        Literal["local", "api", "auto"], Field()
+    ] = "local",
+) -> str:
+    """Start a long ingest job in the background and return a job id."""
+    job_id = uuid.uuid4().hex[:12]
+    with _JOB_LOCK:
+        _JOBS[job_id] = {
+            "job_id": job_id,
+            "status": "queued",
+            "created_at": time.time(),
+            "input": input,
+        }
+    _JOB_EXECUTOR.submit(
+        _run_ingest_job,
+        job_id,
+        {
+            "input_str": input,
+            "output_dir": output_dir or str(SVAF_DIR),
+            "profile": profile,
+            "sound": sound,
+            "asr_mode": asr_mode,
+        },
+    )
+    return json.dumps({"job_id": job_id, "status": "queued"})
+
+
+@mcp.tool(
+    name="svaf_job_status",
+    annotations=ToolAnnotations(
+        title="Check SVAF Ingest Job",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_job_status(
+    job_id: Annotated[str, Field(min_length=1)],
+) -> str:
+    """Return the status/result of a background ingest job."""
+    with _JOB_LOCK:
+        job = dict(_JOBS.get(job_id) or {})
+    if not job:
+        raise FileNotFoundError(f"unknown job_id: {job_id}")
+    return json.dumps(job, ensure_ascii=False)
 
 
 @mcp.tool(
@@ -273,6 +369,136 @@ async def svaf_answer(
     with _open_store(index) as store:
         result = answer_at(
             store.db_path, at, window_ms=window_ms, question=question
+        )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_look",
+    annotations=ToolAnnotations(
+        title="Open Source Frames at Timestamp",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+    structured_output=False,
+)
+async def svaf_look(
+    index: Annotated[
+        str,
+        Field(min_length=1, description=".svaf, .svaf.json, or a cached source."),
+    ],
+    at: Annotated[str, Field(description="Timestamp: 12:35 or milliseconds.")],
+    window_ms: Annotated[int, Field(ge=0, le=120000)] = 3000,
+    frames: Annotated[int, Field(ge=1, le=12)] = 4,
+    max_width: Annotated[int, Field(ge=160, le=1920)] = 1280,
+    question: Annotated[
+        Optional[str],
+        Field(description="Optional question to focus the claims."),
+    ] = None,
+) -> Any:
+    """Open actual source frames at a timestamp as MCP image content.
+
+    Use this to verify or extend `svaf_read`: the text block contains the
+    claims around the timestamp, followed by the JPEG frames in chronological
+    order. A multimodal model can compare the caption with the pixels.
+    """
+    import shutil
+
+    from svaf_look import look_frames
+
+    out_dir = Path(tempfile.mkdtemp(prefix="svaf_look_mcp_"))
+    try:
+        with _open_store(index) as store:
+            result = look_frames(
+                store, at, window_ms=window_ms, frames=frames,
+                max_width=max_width, output_dir=out_dir, question=question,
+            )
+        payload = {
+            "status": "success",
+            "at": result["at"],
+            "at_ms": result["at_ms"],
+            "window_ms": result["window_ms"],
+            "frames": [
+                {"index": i, "t_ms": frame["t_ms"]}
+                for i, frame in enumerate(result["frames"])
+            ],
+            "claims": result["claims"],
+            "coverage": result["coverage"],
+            "gaps": result["gaps"],
+        }
+        content = [TextContent(
+            type="text", text=json.dumps(payload, ensure_ascii=False)
+        )]
+        for frame in result["frames"]:
+            path = Path(frame["path"])
+            if not path.is_file():
+                continue
+            content.append(ImageContent(
+                type="image",
+                data=base64.b64encode(path.read_bytes()).decode("ascii"),
+                mime_type="image/jpeg",
+            ))
+        return content
+    finally:
+        shutil.rmtree(out_dir, ignore_errors=True)
+
+
+@mcp.tool(
+    name="svaf_build_tracks",
+    annotations=ToolAnnotations(
+        title="Build Temporal Action Tracks",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_build_tracks(
+    index: Annotated[
+        str,
+        Field(min_length=1, description=".svaf, .svaf.json, or a cached source."),
+    ],
+) -> str:
+    """Build lightweight action tracks from each shot's evidence."""
+    from svaf_actions import build_action_tracks
+
+    with _open_store(index) as store:
+        result = build_action_tracks(store)
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_tracks",
+    annotations=ToolAnnotations(
+        title="Query Temporal Action Tracks",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_tracks(
+    index: Annotated[
+        str,
+        Field(min_length=1, description=".svaf, .svaf.json, or a cached source."),
+    ],
+    action: Annotated[
+        Optional[str],
+        Field(description="Optional action filter, e.g. run, drive, launch."),
+    ] = None,
+    min_motion: Annotated[float, Field(ge=0.0, le=1.0)] = 0.0,
+    start_ms: Annotated[Optional[int], Field(ge=0)] = None,
+    end_ms: Annotated[Optional[int], Field(ge=0)] = None,
+) -> str:
+    """Return merged action spans with timestamps, motion and evidence."""
+    from svaf_actions import query_tracks
+
+    with _open_store(index) as store:
+        result = query_tracks(
+            store, action=action, min_motion=min_motion,
+            start_ms=start_ms, end_ms=end_ms,
         )
     return json.dumps(result, ensure_ascii=False)
 
@@ -1368,27 +1594,90 @@ async def svaf_list_cached() -> str:
 # ─── Entry point ───────────────────────────────────────────────────────────────
 
 class _BearerAuthMiddleware:
-    """Require ``Authorization: Bearer $SVAF_MCP_TOKEN`` on HTTP requests."""
+    """Static bearer token and/or OAuth 2.1 resource-server JWT validation."""
 
-    def __init__(self, app, token: str):
+    def __init__(self, app, token: str = "", oauth: dict | None = None,
+                 resource_url: str = ""):
         self.app = app
         self.token = token
+        self.oauth = oauth or {}
+        self.resource_url = resource_url
+        self._jwks = None
+        if self.oauth:
+            import jwt
+
+            self._jwks = jwt.PyJWKClient(self.oauth["jwks_url"])
+
+    def _verify_oauth(self, credential: str) -> bool:
+        try:
+            import jwt
+
+            key = self._jwks.get_signing_key_from_jwt(credential).key
+            audience = self.oauth.get("audience") or None
+            jwt.decode(
+                credential, key,
+                algorithms=["RS256", "ES256"],
+                issuer=self.oauth["issuer"],
+                audience=audience,
+                options={"verify_aud": bool(audience)},
+            )
+            return True
+        except Exception:
+            return False
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             from starlette.datastructures import Headers
             from starlette.responses import JSONResponse
 
-            headers = Headers(scope=scope)
-            if headers.get("authorization") != f"Bearer {self.token}":
-                response = JSONResponse(
-                    {"error": "unauthorized"},
-                    status_code=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
+            path = scope.get("path", "")
+            if self.oauth and path == "/.well-known/oauth-protected-resource":
+                response = JSONResponse({
+                    "resource": self.resource_url,
+                    "authorization_servers": [self.oauth["issuer"]],
+                    "bearer_methods_supported": ["header"],
+                })
                 await response(scope, receive, send)
                 return
+            headers = Headers(scope=scope)
+            authorization = headers.get("authorization", "")
+            ok = False
+            credential = ""
+            if authorization.startswith("Bearer "):
+                credential = authorization[7:].strip()
+                if self.token and credential == self.token:
+                    ok = True
+                elif self.oauth and self._verify_oauth(credential):
+                    ok = True
+            if self.token or self.oauth:
+                if not ok:
+                    challenge = "Bearer"
+                    if self.oauth:
+                        base = self.resource_url.rsplit("/mcp", 1)[0]
+                        challenge = (
+                            f'Bearer resource_metadata="{base}/'
+                            '.well-known/oauth-protected-resource"'
+                        )
+                    response = JSONResponse(
+                        {"error": "unauthorized"},
+                        status_code=401,
+                        headers={"WWW-Authenticate": challenge},
+                    )
+                    await response(scope, receive, send)
+                    return
         await self.app(scope, receive, send)
+
+
+def _oauth_config() -> dict | None:
+    issuer = os.environ.get("SVAF_OAUTH_ISSUER", "").strip()
+    jwks_url = os.environ.get("SVAF_OAUTH_JWKS_URL", "").strip()
+    if not issuer or not jwks_url:
+        return None
+    return {
+        "issuer": issuer,
+        "jwks_url": jwks_url,
+        "audience": os.environ.get("SVAF_OAUTH_AUDIENCE", "").strip(),
+    }
 
 
 def _http_port() -> int:
@@ -1402,6 +1691,10 @@ def _http_port() -> int:
 
 
 def main() -> None:
+    if os.environ.get("SVAF_PREWARM", "1") != "0":
+        from svaf_prewarm import start_prewarm
+
+        start_prewarm()
     transport = os.environ.get("SVAF_MCP_TRANSPORT", "stdio").lower()
     if "--http" in sys.argv or transport in ("http", "streamable-http"):
         import uvicorn
@@ -1409,21 +1702,35 @@ def main() -> None:
         port = _http_port()
         host = os.environ.get("SVAF_MCP_HOST", "127.0.0.1")
         token = os.environ.get("SVAF_MCP_TOKEN", "").strip()
+        oauth = _oauth_config()
         if (
             host not in ("127.0.0.1", "localhost", "::1")
-            and not token
+            and not token and not oauth
             and os.environ.get("SVAF_MCP_ALLOW_INSECURE") != "1"
         ):
             raise SystemExit(
-                "Refusing non-loopback HTTP without SVAF_MCP_TOKEN. "
-                "Set a token or SVAF_MCP_ALLOW_INSECURE=1 for trusted networks."
+                "Refusing non-loopback HTTP without SVAF_MCP_TOKEN or OAuth. "
+                "Set a token, OAuth JWKS, or SVAF_MCP_ALLOW_INSECURE=1."
             )
+        resource_url = os.environ.get(
+            "SVAF_OAUTH_RESOURCE", f"http://{host}:{port}/mcp"
+        )
         app = mcp.streamable_http_app(host=host)
+        if token or oauth:
+            app.add_middleware(
+                _BearerAuthMiddleware,
+                token=token,
+                oauth=oauth,
+                resource_url=resource_url,
+            )
+        auth_modes = []
         if token:
-            app.add_middleware(_BearerAuthMiddleware, token=token)
+            auth_modes.append("bearer")
+        if oauth:
+            auth_modes.append("oauth")
         print(
             f"[SVAF MCP] HTTP on http://{host}:{port}/mcp "
-            f"({'bearer auth' if token else 'no auth, loopback only'})",
+            f"({'/'.join(auth_modes) if auth_modes else 'no auth, loopback only'})",
             file=sys.stderr,
         )
         uvicorn.run(app, host=host, port=port, log_level="info")

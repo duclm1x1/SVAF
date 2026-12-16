@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.1.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v3.0.0-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -37,6 +37,8 @@
 
 - **One document per video** — a v2 `.svaf` evidence index plus a v1 projection. Searchable, seekable, quotable.
 - **One-call LLM context** — `svaf_read` returns cited facts, coverage and gaps under a token budget.
+- **Pixel-on-demand verification** — `svaf_look` returns actual source frames at a timestamp, plus the claims they verify.
+- **Temporal action tracks** — `svaf_build_tracks` / `svaf_tracks` expose merged action spans with motion and evidence.
 - **Full-context layers** — word ASR, shots, OCR, sound events, optional vision and diarization.
 - **Any source** — `facebook`, `youtube`, `tiktok`, `twitter/x`, `instagram`, `reddit`, `vimeo`, HLS `.m3u8`, DASH `.mpd`, direct HTTP, and 11 local container formats.
 - **Token economics built in** — a 45-minute episode collapses from ~2.7M tokens to ~25k.
@@ -44,7 +46,7 @@
 - **Portable vision** — MCP clients get inline JPEG content, or a manifest/replay contract with no separate vision key.
 - **Provider-agnostic** — works with Claude, DeepSeek, ChatGPT, Gemini or any MCP client; no LLM is required for storage or retrieval.
 - **Offline-first** — local `faster-whisper` transcription and local OCR with graceful fallbacks at every layer.
-- **Installable and hostable** — `pip install .[mcp]`, a wheel, and a Docker image with bearer-token auth.
+- **Installable and hostable** — `pip install .[mcp]`, a wheel, and a Docker image with bearer-token or OAuth resource-server auth.
 - **Portable** — no hardcoded paths; everything is env-configurable.
 
 ## 📼 Supported inputs
@@ -102,8 +104,10 @@ the ingest/CLI/MCP round-trips. OCR assertions skip when `rapidocr` is absent.
 ## Quick start (v2, recommended)
 
 ```bash
-pip install ".[mcp]"                 # or: pip install ".[mcp,neural,sound]"
+pip install ".[mcp]"                 # or: pip install ".[mcp,neural,sound,oauth]"
 svaf ingest-v2 "local.mp4" --profile balanced --sound
+svaf actions-build "local.svaf"
+svaf look "local.svaf" 02:45 --frames 4
 svaf-mcp --http                      # stdio by default; HTTP on :8090
 ```
 
@@ -174,9 +178,10 @@ python python/svaf_mcp_server.py --http --port 9000
 
 Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-The server exposes 18 tools with flat arguments; the canonical subset is
-`svaf_ingest`, `svaf_read`, `svaf_query_video`, `svaf_answer`, `svaf_zoom_video`,
-`svaf_verify_video`, `svaf_coverage`, `svaf_vision_manifest`,
+The server exposes 23 tools with flat arguments; the canonical subset is
+`svaf_ingest`, `svaf_ingest_async`, `svaf_job_status`, `svaf_read`, `svaf_look`,
+`svaf_query_video`, `svaf_answer`, `svaf_zoom_video`, `svaf_verify_video`,
+`svaf_coverage`, `svaf_build_tracks`, `svaf_tracks`, `svaf_vision_manifest`,
 `svaf_apply_vision` and `svaf_clip_video`. See [docs/MCP.md](docs/MCP.md).
 
 ### v2 full-context index (canonical)
@@ -309,6 +314,20 @@ from 0.9% to 3.7%.
 low-resolution candidates, keeps the strongest non-adjacent peaks inside each
 shot, and OCR-filters full-screen map/pause menus. This targets real action and
 transitions instead of fixed midpoint sampling or brightness changes.
+
+### Look and tracks
+
+`svaf_look` opens the actual source frames at a timestamp for visual
+verification (MCP returns image content; CLI `look` writes JPEGs). Action
+tracks are built with `svaf actions-build index.svaf` and queried with
+`svaf tracks index.svaf --action drive`. Tracks are lexical/heuristic and carry
+a motion score and evidence.
+
+### OAuth hosted connector
+
+HTTP MCP can run as an OAuth 2.1 resource server behind any OIDC provider. See
+[docs/OAUTH.md](docs/OAUTH.md); `SVAF_MCP_TOKEN` remains available for static
+bearer clients.
 
 ### Ask at a timestamp
 

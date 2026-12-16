@@ -23,7 +23,7 @@ def test_stdio_server_lists_and_ingests(tmp_path, sample_video):
     params = StdioServerParameters(
         command=sys.executable,
         args=[str(SERVER)],
-        env={**os.environ, "SVAF_OUTPUT_DIR": str(tmp_path), "SVAF_MCP_TRANSPORT": "stdio"},
+        env={**os.environ, "SVAF_OUTPUT_DIR": str(tmp_path), "SVAF_MCP_TRANSPORT": "stdio", "SVAF_PREWARM": "0"},
         cwd=ROOT,
     )
 
@@ -46,7 +46,7 @@ def test_stdio_server_lists_and_ingests(tmp_path, sample_video):
 
     tools, doc, summary = asyncio.run(scenario())
 
-    assert len(tools.tools) == 18
+    assert len(tools.tools) == 23
     assert doc["status"] == "success"
     assert doc["scenes"] == 5
     assert "Duration: 00:00:09" in summary

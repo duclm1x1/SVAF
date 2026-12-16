@@ -8,12 +8,17 @@ from pathlib import Path
 
 CANONICAL = [
     "svaf_ingest",
+    "svaf_ingest_async",
+    "svaf_job_status",
     "svaf_read",
+    "svaf_look",
     "svaf_query_video",
     "svaf_answer",
     "svaf_zoom_video",
     "svaf_verify_video",
     "svaf_coverage",
+    "svaf_build_tracks",
+    "svaf_tracks",
     "svaf_vision_manifest",
     "svaf_apply_vision",
     "svaf_clip_video",

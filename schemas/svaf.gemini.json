@@ -53,6 +53,68 @@
       }
     },
     {
+      "name": "svaf_ingest_async",
+      "description": "Start a long ingest job in the background and return a job id.",
+      "parameters": {
+        "properties": {
+          "input": {
+            "description": "Video URL or local file path.",
+            "minLength": 3,
+            "type": "string"
+          },
+          "output_dir": {
+            "type": "string",
+            "nullable": true
+          },
+          "profile": {
+            "enum": [
+              "fast",
+              "balanced",
+              "max"
+            ],
+            "type": "string"
+          },
+          "sound": {
+            "type": "boolean"
+          },
+          "asr_mode": {
+            "enum": [
+              "local",
+              "api",
+              "auto"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "type": "object"
+      },
+      "response": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "svaf_job_status",
+      "description": "Return the status/result of a background ingest job.",
+      "parameters": {
+        "properties": {
+          "job_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "type": "object"
+      },
+      "response": {
+        "type": "string"
+      }
+    },
+    {
       "name": "svaf_read",
       "description": "Return one compact, cited `<video_content>` block for any LLM.\n\nUse this as the default tool for chat models. It includes metadata,\ncoverage, cited facts (when a question is given) or a timeline, and gaps.\n",
       "parameters": {
@@ -81,6 +143,51 @@
         },
         "required": [
           "index"
+        ],
+        "type": "object"
+      },
+      "response": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "svaf_look",
+      "description": "Open actual source frames at a timestamp as MCP image content.\n\nUse this to verify or extend `svaf_read`: the text block contains the\nclaims around the timestamp, followed by the JPEG frames in chronological\norder. A multimodal model can compare the caption with the pixels.\n",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "at": {
+            "description": "Timestamp: 12:35 or milliseconds.",
+            "type": "string"
+          },
+          "window_ms": {
+            "maximum": 120000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "frames": {
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "max_width": {
+            "maximum": 1920,
+            "minimum": 160,
+            "type": "integer"
+          },
+          "question": {
+            "description": "Optional question to focus the claims.",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "index",
+          "at"
         ],
         "type": "object"
       },
@@ -241,6 +348,66 @@
             "description": ".svaf, .svaf.json, or a cached source.",
             "minLength": 1,
             "type": "string"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "type": "object"
+      },
+      "response": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "svaf_build_tracks",
+      "description": "Build lightweight action tracks from each shot's evidence.",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "type": "object"
+      },
+      "response": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "svaf_tracks",
+      "description": "Return merged action spans with timestamps, motion and evidence.",
+      "parameters": {
+        "properties": {
+          "index": {
+            "description": ".svaf, .svaf.json, or a cached source.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "action": {
+            "description": "Optional action filter, e.g. run, drive, launch.",
+            "type": "string",
+            "nullable": true
+          },
+          "min_motion": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "start_ms": {
+            "minimum": 0,
+            "type": "integer",
+            "nullable": true
+          },
+          "end_ms": {
+            "minimum": 0,
+            "type": "integer",
+            "nullable": true
           }
         },
         "required": [

@@ -40,6 +40,7 @@ def test_streamable_http_serves_the_same_nine_tools():
         "PYTHONUNBUFFERED": "1",
         "SVAF_MCP_HOST": "127.0.0.1",
         "SVAF_MCP_TRANSPORT": "stdio",
+        "SVAF_PREWARM": "0",
     }
     process = subprocess.Popen(
         [sys.executable, str(SERVER), "--http", "--port", str(port)],
@@ -58,9 +59,14 @@ def test_streamable_http_serves_the_same_nine_tools():
                 return await client.list_tools()
 
         tools = asyncio.run(scenario()).tools
-        assert len(tools) == 18
+        assert len(tools) == 23
         assert {tool.name for tool in tools} == {
             "svaf_ingest",
+        "svaf_ingest_async",
+        "svaf_job_status",
+        "svaf_look",
+        "svaf_build_tracks",
+        "svaf_tracks",
             "svaf_read",
             "svaf_answer",
             "svaf_coverage",
