@@ -238,18 +238,23 @@ const RAW_SVAF_TOOLS: readonly SvafTool[] = [
 ];
 
 /**
- * Every SVAF tool also answers to the plugin's bare name and the `svaf` alias.
- * Dive surfaces a plugin's canonical tools only when the capability plan
- * selects that plugin (`plugin:@dive/svaf-video-reader` → bare name
- * `svaf-video-reader`), and it matches a selected id against a tool's aliases —
- * the same convention `@dive/toolbox` uses with its `toolbox` alias.
+ * The plugin's bare name and the `svaf` alias belong to the **entry** tool only.
+ * Dive surfaces a plugin's canonical tools when the capability plan selects that
+ * plugin (`plugin:@dive/svaf-video-reader` → bare name `svaf-video-reader`) and it
+ * matches a selected id against a tool's aliases. Aliases are globally unique in
+ * the registry, so fanning the same alias onto every tool collides
+ * (`alias_collision` → the whole plugin unmounts). The entry tool owns the alias.
  */
 const COMMON_ALIASES = ["svaf-video-reader", "svaf"] as const;
+const ENTRY_TOOL_ID = "dive.svaf_ingest";
 
 export const SVAF_TOOLS: readonly SvafTool[] = RAW_SVAF_TOOLS.map((tool) => ({
   ...tool,
   spec: {
     ...tool.spec,
-    aliases: [...(tool.spec.aliases ?? []), ...COMMON_ALIASES],
+    aliases:
+      tool.spec.canonical_id === ENTRY_TOOL_ID
+        ? [...(tool.spec.aliases ?? []), ...COMMON_ALIASES]
+        : [...(tool.spec.aliases ?? [])],
   },
 }));
