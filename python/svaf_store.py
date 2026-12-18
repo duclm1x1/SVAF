@@ -1323,6 +1323,9 @@ class SVAFStore:
                 " ('search_index_run_id', ?)",
                 (str(resolved),),
             )
+            self._conn.execute(
+                "DELETE FROM meta WHERE key = 'vector_index_run_id'"
+            )
             return len(rows)
 
     def search(

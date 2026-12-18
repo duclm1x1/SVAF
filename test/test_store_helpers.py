@@ -113,6 +113,18 @@ def test_store_uses_normal_synchronous(tmp_path):
         reopened.close()
 
 
+def test_index_search_invalidates_vector_marker(tmp_path):
+    store, run = _store(tmp_path)
+    try:
+        store.set_meta("vector_index_run_id", str(run))
+        store.set_meta("vector_provider", "hash")
+        store.index_search(run)
+        assert store.meta.get("search_index_run_id") == str(run)
+        assert "vector_index_run_id" not in store.meta
+    finally:
+        store.close()
+
+
 def test_clear_zoom_cache(tmp_path):
     store, run = _store(tmp_path)
     try:

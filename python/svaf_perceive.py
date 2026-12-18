@@ -51,6 +51,22 @@ def _subtract_spans(
     return result
 
 
+def _clip_silences(
+    silences: list[dict], start_ms: int, length_ms: int
+) -> list[dict]:
+    clipped: list[dict] = []
+    for item in silences:
+        if item.get("kind") != "silence":
+            continue
+        start = max(0, int(item["t_start_ms"]) - start_ms)
+        end = min(length_ms, int(item["t_end_ms"]) - start_ms)
+        if end > start:
+            clipped.append({
+                "kind": "silence", "t_start_ms": start, "t_end_ms": end,
+            })
+    return clipped
+
+
 def _gap_times(start: int, end: int, frames: int) -> list[int]:
     n = max(1, int(frames))
     length = end - start
@@ -137,7 +153,12 @@ def perceive_window(
                 if times:
                     items.append((shot, interval_id, gap_a, gap_b, times))
     sound_spans: list[tuple[int, int]] = []
-    if "sound" in selected and config.get("sound") is not True:
+    has_audio = config.get("has_audio") is not False
+    if (
+        "sound" in selected
+        and config.get("sound") is not True
+        and has_audio
+    ):
         covered = _merge_spans([
             (max(start, int(window["start_ms"])),
              min(end, int(window["end_ms"])))
@@ -146,6 +167,8 @@ def perceive_window(
         ])
         sound_spans = _subtract_spans([(start, end)], covered)
     ran_text = bool(items)
+    attempted_text = bool(items)
+    attempted_sound = bool(sound_spans)
 
     if items or sound_spans:
         src, is_temp = get_ffmpeg_input(source)
@@ -223,7 +246,8 @@ def perceive_window(
 
                     found = detect_sound_events(
                         src, b - a, threshold=0.2, top_k=5,
-                        wav_path=bundle.wav32, silences=bundle.silences,
+                        wav_path=bundle.wav32,
+                        silences=_clip_silences(bundle.silences, a, b - a),
                     )
                     for event in found:
                         t_start = max(a, min(b, a + int(event["t_start_ms"])))
@@ -269,6 +293,7 @@ def perceive_window(
         config["perceived_windows"] = perceived
         store.update_run_config(run, config)
     if ran_text or ran_sound:
+        store.index_search(run)
         store.clear_zoom_cache()
 
     observations = []
@@ -277,7 +302,8 @@ def perceive_window(
         page = store.observations(limit=1000, offset=offset)
         observations.extend(
             item for item in page
-            if item["modality"] in ("text", "audio")
+            if item.get("run_id") == run
+            and item["modality"] in ("text", "audio")
             and item["t_start_ms"] < end and item["t_end_ms"] > start
         )
         if len(page) < 1000:
@@ -297,7 +323,7 @@ def perceive_window(
         "window": {"start_ms": start, "end_ms": end},
         "layers": selected,
         "ran": {"text": ran_text, "sound": ran_sound},
-        "cached": not ran_text and not ran_sound,
+        "cached": not attempted_text and not attempted_sound,
         "observations": observations,
         "coverage": coverage,
         "perceived_windows": perceived,
