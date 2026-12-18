@@ -81,6 +81,11 @@ def test_read_depth_ignores_sound_and_vision_with_warning(
     assert any("sound" in w and "read" in w for w in result["warnings"])
     assert any("vision" in w and "read" in w for w in result["warnings"])
     assert result["coverage"]["visual"]["ratio"] is None
+    with SVAFStore.open(result["svaf_path"]) as store:
+        config = store.get_run_config()
+        assert config["sound"] is False
+        assert config["vision"] is False
+        assert config["vision_provider"] == "off"
 
 
 @needs_ffmpeg

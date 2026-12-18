@@ -224,7 +224,8 @@ def test_subtitles_take_priority_over_ocr(tmp_path, monkeypatch):
     monkeypatch.setattr(svaf_ingest, "ocr_shots", must_not_run)
 
     result = svaf_ingest.ingest_v2(
-        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="fast"
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="fast",
+        depth="deep",
     )
 
     assert result["subtitles"] == 2

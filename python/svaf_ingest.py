@@ -355,6 +355,7 @@ def ingest_v2(
         raise ValueError(f"unknown depth: {depth}")
     deep = depth == "deep"
     effective_sound = bool(sound and deep)
+    effective_vision = bool(vision and not skip_vision and deep)
     warnings: list[str] = []
     if sound and not deep:
         warnings.append("sound=True ignored in read depth; use depth='deep'")
@@ -411,11 +412,11 @@ def ingest_v2(
                 "profile": profile,
                 "depth": depth,
                 "skip_vision": skip_vision,
-                "vision": vision and not skip_vision,
+                "vision": effective_vision,
                 "vision_max_frames": vision_max_frames,
                 "vision_provider": (
                     "agent-replay" if vision_replay
-                    else ("api" if vision and not skip_vision else "off")
+                    else ("api" if effective_vision else "off")
                 ),
                 "vision_replay": str(vision_replay) if vision_replay else None,
                 "asr_model": asr_model or os.environ.get("SVAF_ASR_MODEL", "tiny"),
