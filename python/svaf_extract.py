@@ -12,7 +12,11 @@ import os
 import re
 import subprocess
 import tempfile
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Sequence
 
 from svaf_asr import (  # re-exported for the ingest API and tests
     DEFAULT_ASR_CHUNK_MS,
@@ -21,7 +25,8 @@ from svaf_asr import (  # re-exported for the ingest API and tests
     plan_asr_chunks,
     transcribe_words,
 )
-from svaf_scan import Shot  # noqa: F401  re-exported for callers and tests
+from svaf_pipeline import _get_ocr_engine, _ocr_frame
+from svaf_scan import Shot, iter_raw_frames, probe_fps  # noqa: F401  Shot re-exported
 
 
 # ── Shots ───────────────────────────────────────────────────────────────────
@@ -434,6 +439,121 @@ def extract_subtitles(
 # ── OCR ─────────────────────────────────────────────────────────────────────
 
 
+def shot_sample_times(shot: Shot, frames: int) -> list[int]:
+    """Evenly spaced midpoint timestamps inside a shot."""
+    frames = max(1, int(frames))
+    width = max(1, shot.end_ms - shot.start_ms)
+    return [shot.start_ms + round(width * (i + 1) / (frames + 1)) for i in range(frames)]
+
+
+@dataclass
+class OcrTaskResult:
+    observations: list[dict]
+    error: str | None = None
+
+
+def _ocr_shot_task(path: str | Path, shot: Shot, frames: int, engine) -> OcrTaskResult:
+    try:
+        return OcrTaskResult(ocr_shot(path, shot, frames=frames, engine=engine))
+    except Exception as exc:
+        return OcrTaskResult([], str(exc))
+
+
+def ocr_shots(
+    path: str | Path,
+    tasks: list[tuple[Shot, int | Sequence[int]]],
+    *,
+    engine=None,
+    fps: float | None = None,
+    long_edge: int = 1280,
+    workers: int = 1,
+) -> list[OcrTaskResult]:
+    """OCR sampled frames of many shots from a single in-memory ffmpeg decode."""
+    engine = engine or _get_ocr_engine()
+    if engine is None:
+        raise ExtractorUnavailable("no OCR engine (rapidocr/pytesseract)")
+
+    if engine[0] != "rapidocr":
+        if any(not isinstance(spec, int) for _, spec in tasks):
+            raise ExtractorUnavailable("in-memory OCR needs rapidocr")
+        return [_ocr_shot_task(path, shot, spec, engine) for shot, spec in tasks]
+
+    results = [OcrTaskResult([]) for _ in tasks]
+    owners: dict[int, list[int]] = {}
+    for index, (shot, spec) in enumerate(tasks):
+        if isinstance(spec, int):
+            times = shot_sample_times(shot, spec)
+        elif shot.end_ms > shot.start_ms:
+            times = [min(max(int(t), shot.start_ms), shot.end_ms - 1) for t in spec]
+        else:
+            times = []
+        for t_ms in times:
+            owned = owners.setdefault(t_ms, [])
+            if index not in owned:
+                owned.append(index)
+    if not owners:
+        return results
+
+    def failed(t_ms: int) -> bool:
+        return all(results[i].error is not None for i in owners[t_ms])
+
+    def record_error(t_ms: int, exc: Exception) -> None:
+        for index in owners[t_ms]:
+            if results[index].error is None:
+                results[index].error = str(exc)
+
+    def record_observations(t_ms: int, observations) -> None:
+        for index in owners[t_ms]:
+            results[index].observations.extend(
+                {
+                    "t_ms": obs.t_ms,
+                    "text": obs.text,
+                    "confidence": obs.confidence,
+                    "engine": obs.engine,
+                    "bbox": obs.bbox,
+                }
+                for obs in observations
+            )
+
+    frames = iter_raw_frames(
+        path, sorted(owners), long_edge=long_edge, fps=fps or probe_fps(path)
+    )
+    if workers <= 1:
+        for t_ms, image in frames:
+            if failed(t_ms):
+                continue
+            try:
+                observations = _ocr_frame(image, t_ms, engine, raise_on_error=True)
+            except Exception as exc:
+                record_error(t_ms, exc)
+            else:
+                record_observations(t_ms, observations)
+        return results
+
+    inflight: deque[tuple[int, object]] = deque()
+
+    def settle(t_ms: int, future) -> None:
+        try:
+            observations = future.result()
+        except Exception as exc:
+            record_error(t_ms, exc)
+        else:
+            record_observations(t_ms, observations)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for t_ms, image in frames:
+            if failed(t_ms):
+                continue
+            inflight.append((t_ms, pool.submit(
+                _ocr_frame, image, t_ms, engine, raise_on_error=True
+            )))
+            if len(inflight) >= workers * 2:
+                settle(*inflight.popleft())
+        while inflight:
+            settle(*inflight.popleft())
+    return results
+
+
 def ocr_shot(
     path: str | Path, shot: Shot, *, frames: int = 1, engine=None
 ) -> list[dict]:
@@ -447,12 +567,9 @@ def ocr_shot(
     if engine is None:
         raise ExtractorUnavailable("no OCR engine (rapidocr/pytesseract)")
 
-    frames = max(1, int(frames))
-    width = max(1, shot.end_ms - shot.start_ms)
-    timestamps = [shot.start_ms + round(width * (i + 1) / (frames + 1)) for i in range(frames)]
     observations = []
     extracted = 0
-    for t_ms in timestamps:
+    for t_ms in shot_sample_times(shot, frames):
         frame_path = _extract_frame_file(str(path), t_ms, width=1280)
         if not frame_path:
             continue
