@@ -1,4 +1,5 @@
 import io
+import math
 import shutil
 import subprocess
 import wave
@@ -124,6 +125,35 @@ def test_iter_raw_frames_unknown_fps_raises(sample_video, monkeypatch):
     monkeypatch.setattr(svaf_scan, "probe_fps", lambda *_a, **_k: 0.0)
     with pytest.raises(ExtractorUnavailable):
         next(iter_raw_frames(sample_video, [0]))
+
+
+@needs_ffmpeg
+def test_iter_raw_frames_handles_many_timestamps(tmp_path):
+    # gen_synthetic.py renders at 10 fps; 21 s gives 210 distinct frames.
+    generate(tmp_path, duration_ms=21000)
+    timestamps = [i * 100 for i in range(200)]
+    frames = list(iter_raw_frames(tmp_path / "synthetic.mp4", timestamps))
+    assert [t for t, _ in frames] == timestamps
+    assert all(img.ndim == 3 and img.dtype == np.uint8 for _, img in frames)
+
+
+@needs_ffmpeg
+def test_iter_raw_frames_chunks_ffmpeg_invocations(tmp_path, monkeypatch):
+    generate(tmp_path, duration_ms=21000)
+    real_popen = svaf_scan.subprocess.Popen
+    calls = []
+
+    def counting_popen(*args, **kwargs):
+        calls.append(args[0] if args else kwargs.get("args"))
+        return real_popen(*args, **kwargs)
+
+    monkeypatch.setattr(svaf_scan.subprocess, "Popen", counting_popen)
+    timestamps = [i * 100 for i in range(200)]
+    frames = list(iter_raw_frames(
+        tmp_path / "synthetic.mp4", timestamps, fps=10.0, width=320, height=180
+    ))
+    assert [t for t, _ in frames] == timestamps
+    assert len(calls) == math.ceil(200 / svaf_scan._RAW_FRAME_CHUNK)
 
 
 def test_iter_raw_frames_failure_reports_stderr_without_pipe(monkeypatch):

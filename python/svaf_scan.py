@@ -21,6 +21,9 @@ import numpy as np
 from svaf_asr import ExtractorUnavailable
 
 _SILENCE_FILTER = "silencedetect=noise=-35dB:d=0.4"
+# ffmpeg fails to initialize the select filter graph with too many eq(n,...)
+# terms (161 terms failed with ENOMEM); keep each ffmpeg call bounded.
+_RAW_FRAME_CHUNK = 32
 
 
 @dataclass(frozen=True)
@@ -334,14 +337,27 @@ def iter_raw_frames(
         return
     ordered = sorted(selected.items())
 
-    expression = "+".join(f"eq(n,{n})" for n, _ in ordered)
-    command = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error"]
+    command_prefix = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error"]
     if start_ms is not None:
-        command += ["-ss", str(start_ms / 1000)]
+        command_prefix += ["-ss", str(start_ms / 1000)]
     if length_ms is not None:
-        command += ["-t", str(length_ms / 1000)]
-    command += [
-        "-i", str(path), "-an",
+        command_prefix += ["-t", str(length_ms / 1000)]
+    command_prefix += ["-i", str(path), "-an"]
+
+    for offset in range(0, len(ordered), _RAW_FRAME_CHUNK):
+        chunk = ordered[offset:offset + _RAW_FRAME_CHUNK]
+        yield from _iter_raw_frame_chunk(command_prefix, chunk, out_w, out_h)
+
+
+def _iter_raw_frame_chunk(
+    command_prefix: list[str],
+    chunk: list[tuple[int, int]],
+    out_w: int,
+    out_h: int,
+) -> Iterator[tuple[int, np.ndarray]]:
+    expression = "+".join(f"eq(n,{n})" for n, _ in chunk)
+    command = [
+        *command_prefix,
         "-vf", f"select='{expression}',scale={out_w}:{out_h}",
         "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24",
         "pipe:1",
@@ -363,7 +379,7 @@ def iter_raw_frames(
     stderr_tail = ""
     try:
         frame_bytes = out_w * out_h * 3
-        for _n, t_ms in ordered:
+        for _n, t_ms in chunk:
             buf = _read_exact(proc.stdout, frame_bytes)
             if len(buf) < frame_bytes:
                 break
