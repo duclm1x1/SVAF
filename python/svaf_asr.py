@@ -276,6 +276,43 @@ def transcribe_words_api(
     return dedupe_words(words)
 
 
+def _read_wav_chunk(wav_path: str | Path, chunk: Chunk, np):
+    with wave.open(str(wav_path), "rb") as wav:
+        rate = wav.getframerate()
+        total_frames = wav.getnframes()
+        start = min(round(chunk.start_ms * rate / 1000), total_frames)
+        if chunk.length_ms is None:
+            count = total_frames - start
+        else:
+            count = round(chunk.length_ms * rate / 1000)
+        wav.setpos(start)
+        frames = wav.readframes(count)
+    audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+    if chunk.length_ms is not None and len(audio) < count:
+        audio = np.pad(audio, (0, count - len(audio)))
+    return audio
+
+
+def _decode_chunk(path: str | Path, chunk: Chunk, np):
+    tmp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            tmp_name = tmp.name
+        decode_wav(
+            path, tmp_name,
+            start_ms=chunk.start_ms, length_ms=chunk.length_ms,
+        )
+        with wave.open(tmp_name, "rb") as wav:
+            frames = wav.readframes(wav.getnframes())
+        return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+    finally:
+        if tmp_name:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
 def transcribe_words_local(
     path: str | Path,
     *,
@@ -283,6 +320,7 @@ def transcribe_words_local(
     duration_ms: int | None = None,
     chunk_ms: int = DEFAULT_ASR_CHUNK_MS,
     overlap_ms: int = DEFAULT_ASR_OVERLAP_MS,
+    wav_path: str | Path | None = None,
 ) -> list[dict]:
     try:
         from faster_whisper import WhisperModel
@@ -296,22 +334,16 @@ def transcribe_words_local(
     except Exception as exc:
         raise ExtractorUnavailable(f"faster-whisper model failed: {exc}") from exc
 
-    total = duration_ms or probe_duration_ms(path)
+    total = duration_ms or probe_duration_ms(wav_path or path)
     chunks = plan_asr_chunks(total, chunk_ms=chunk_ms, overlap_ms=overlap_ms)
     words: list[dict] = []
     language = "unknown"
     for chunk in chunks:
-        tmp_name = None
         try:
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                tmp_name = tmp.name
-            decode_wav(
-                path, tmp_name,
-                start_ms=chunk.start_ms, length_ms=chunk.length_ms,
-            )
-            with wave.open(tmp_name, "rb") as wav:
-                frames = wav.readframes(wav.getnframes())
-            audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+            if wav_path is not None:
+                audio = _read_wav_chunk(wav_path, chunk, np)
+            else:
+                audio = _decode_chunk(path, chunk, np)
             segments, info = model.transcribe(
                 audio, word_timestamps=True, vad_filter=True, beam_size=1
             )
@@ -341,13 +373,22 @@ def transcribe_words_local(
             raise
         except Exception as exc:
             raise ExtractorUnavailable(f"faster-whisper failed: {exc}") from exc
-        finally:
-            if tmp_name:
-                try:
-                    os.unlink(tmp_name)
-                except OSError:
-                    pass
     return dedupe_words(words)
+
+
+def transcribe_words_from_wav(
+    wav_path: str | Path,
+    *,
+    model_size: str | None = None,
+    duration_ms: int | None = None,
+    chunk_ms: int = DEFAULT_ASR_CHUNK_MS,
+    overlap_ms: int = DEFAULT_ASR_OVERLAP_MS,
+) -> list[dict]:
+    return transcribe_words_local(
+        wav_path, model_size=model_size,
+        duration_ms=duration_ms or probe_duration_ms(wav_path),
+        chunk_ms=chunk_ms, overlap_ms=overlap_ms, wav_path=wav_path,
+    )
 
 
 def transcribe_words(
@@ -358,6 +399,7 @@ def transcribe_words(
     chunk_ms: int = DEFAULT_ASR_CHUNK_MS,
     overlap_ms: int = DEFAULT_ASR_OVERLAP_MS,
     mode: str | None = None,
+    wav_path: str | Path | None = None,
 ) -> list[dict]:
     mode = (mode or os.environ.get("SVAF_ASR", "local")).lower()
     if mode in ("off", "0", "false"):
@@ -383,6 +425,11 @@ def transcribe_words(
                 )
         elif mode == "api":
             raise ExtractorUnavailable("API transcription is not configured")
+    if wav_path is not None:
+        return transcribe_words_from_wav(
+            wav_path, model_size=model_size, duration_ms=total,
+            chunk_ms=chunk_ms, overlap_ms=overlap_ms,
+        )
     return transcribe_words_local(
         path, model_size=model_size, duration_ms=total,
         chunk_ms=chunk_ms, overlap_ms=overlap_ms,

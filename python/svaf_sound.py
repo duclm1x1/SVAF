@@ -62,6 +62,9 @@ def detect_sound_events(
     hop_ms: int = DEFAULT_HOP_MS,
     threshold: float = DEFAULT_THRESHOLD,
     top_k: int = 3,
+    wav_path: str | Path | None = None,
+    silences: list[dict] | None = None,
+    batch_size: int = 32,
 ) -> list[dict]:
     """Return merged AudioSet labels with source-time spans and max scores."""
     if not available():
@@ -74,33 +77,46 @@ def detect_sound_events(
     model = _load_model()
     from panns_inference import labels
 
-    wav_name = _decode_32k(path)
+    wav_name = str(wav_path) if wav_path is not None else _decode_32k(path)
     try:
         audio, sample_rate = sf.read(wav_name, dtype="float32")
         if getattr(audio, "ndim", 1) > 1:
             audio = audio.mean(axis=1)
         window = max(1, int(sample_rate * window_ms / 1000))
         hop = max(1, int(sample_rate * hop_ms / 1000))
-        candidates: list[dict] = []
+        windows: list[tuple[int, int, int]] = []
         for start in range(0, max(1, len(audio)), hop):
-            chunk = audio[start:start + window]
-            if len(chunk) < window:
-                chunk = np.pad(chunk, (0, window - len(chunk)))
-            clipwise, _ = model.inference(chunk[None, :])
-            row = np.asarray(clipwise).reshape(-1)
-            top = np.argsort(row)[-top_k:][::-1]
             t_start = int(start / sample_rate * 1000)
             t_end = min(duration_ms, t_start + window_ms)
-            for index in top:
-                score = float(row[int(index)])
-                if score < threshold:
-                    continue
-                candidates.append({
-                    "label": labels[int(index)],
-                    "score": score,
-                    "t_start_ms": t_start,
-                    "t_end_ms": t_end,
-                })
+            if any(
+                s["t_start_ms"] <= t_start and t_end <= s["t_end_ms"]
+                for s in silences or []
+            ):
+                continue
+            windows.append((start, t_start, t_end))
+        candidates: list[dict] = []
+        for offset in range(0, len(windows), batch_size):
+            batch = windows[offset:offset + batch_size]
+            chunks = []
+            for start, _, _ in batch:
+                chunk = audio[start:start + window]
+                if len(chunk) < window:
+                    chunk = np.pad(chunk, (0, window - len(chunk)))
+                chunks.append(chunk)
+            clipwise, _ = model.inference(np.stack(chunks))
+            rows = np.asarray(clipwise).reshape(len(batch), -1)
+            for row, (_, t_start, t_end) in zip(rows, batch):
+                top = np.argsort(row)[-top_k:][::-1]
+                for index in top:
+                    score = float(row[int(index)])
+                    if score < threshold:
+                        continue
+                    candidates.append({
+                        "label": labels[int(index)],
+                        "score": score,
+                        "t_start_ms": t_start,
+                        "t_end_ms": t_end,
+                    })
         candidates.sort(key=lambda item: (item["label"], item["t_start_ms"]))
         merged: list[dict] = []
         for item in candidates:
@@ -117,10 +133,11 @@ def detect_sound_events(
                 merged.append(dict(item))
         return sorted(merged, key=lambda item: (item["t_start_ms"], -item["score"]))
     finally:
-        try:
-            os.unlink(wav_name)
-        except OSError:
-            pass
+        if wav_path is None:
+            try:
+                os.unlink(wav_name)
+            except OSError:
+                pass
 
 
 def apply_sound_events(store, events: list[dict], *, run_id: int | None = None) -> dict:

@@ -128,3 +128,81 @@ def test_api_mode_without_config_is_explicit(monkeypatch):
 
     with pytest.raises(ExtractorUnavailable, match="not configured"):
         transcribe_words("whatever.mp4", duration_ms=1000, mode="api")
+
+
+def _write_wav(path, seconds, rate=16000):
+    import wave
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"\x00\x00" * int(seconds * rate))
+
+
+def test_transcribe_words_from_wav_chunks_without_ffmpeg(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    wav = tmp_path / "audio16.wav"
+    _write_wav(wav, 9.0)
+    calls = []
+
+    class FakeWord:
+        start, end, word, probability = 0.1, 0.2, "tiếng", 0.8
+
+    class FakeSegment:
+        words = [FakeWord()]
+
+    class FakeInfo:
+        language = "vi"
+
+    class FakeModel:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def transcribe(self, audio, **kwargs):
+            calls.append(len(audio))
+            return [FakeSegment()], FakeInfo()
+
+    monkeypatch.setitem(sys.modules, "faster_whisper",
+                        types.SimpleNamespace(WhisperModel=FakeModel))
+    monkeypatch.setattr(svaf_asr, "decode_wav",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no ffmpeg")))
+
+    words = svaf_asr.transcribe_words_from_wav(
+        wav, duration_ms=9000, chunk_ms=3000, overlap_ms=0
+    )
+
+    assert [w["t_start_ms"] for w in words] == [100, 3100, 6100]
+    assert len(calls) == 3
+    assert all(abs(samples - 48_000) < 2_000 for samples in calls)
+
+
+def test_transcribe_words_uses_given_wav(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    wav = tmp_path / "audio16.wav"
+    _write_wav(wav, 1.0)
+
+    class FakeModel:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def transcribe(self, audio, **kwargs):
+            return [], types.SimpleNamespace(language="en")
+
+    monkeypatch.setitem(sys.modules, "faster_whisper",
+                        types.SimpleNamespace(WhisperModel=FakeModel))
+    seen = {}
+
+    def fake_from_wav(wav_path, **kwargs):
+        seen["wav"] = str(wav_path)
+        return []
+
+    monkeypatch.setattr(svaf_asr, "transcribe_words_from_wav", fake_from_wav)
+    words = svaf_asr.transcribe_words(
+        tmp_path / "whatever.mp4", duration_ms=1000, wav_path=wav
+    )
+    assert words == []
+    assert seen["wav"] == str(wav)
