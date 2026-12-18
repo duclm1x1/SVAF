@@ -100,6 +100,19 @@ def test_replace_coverage_validates_segments(tmp_path):
         store.close()
 
 
+def test_store_uses_normal_synchronous(tmp_path):
+    store, run = _store(tmp_path)
+    try:
+        assert store._conn.execute("PRAGMA synchronous").fetchone()[0] == 1
+    finally:
+        store.close()
+    reopened = SVAFStore.open(tmp_path / "h.svaf")
+    try:
+        assert reopened._conn.execute("PRAGMA synchronous").fetchone()[0] == 1
+    finally:
+        reopened.close()
+
+
 def test_clear_zoom_cache(tmp_path):
     store, run = _store(tmp_path)
     try:

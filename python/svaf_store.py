@@ -298,6 +298,9 @@ def _connect(path: Path, *, wal: bool = True) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=5000")
+    # WAL + NORMAL avoids an fsync per commit; on OS crash the last commits may
+    # roll back, which is acceptable for this rebuildable evidence index.
+    conn.execute("PRAGMA synchronous=NORMAL")
     if wal:
         conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
