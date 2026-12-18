@@ -42,104 +42,212 @@ python python/svaf_bench_fastread.py --output-dir <tmp dir>
 AMD Ryzen 9 5900X (12 cores / 24 threads), 64 GB RAM, Windows, Python 3.13.12,
 CPU-only torch/onnxruntime, ffmpeg/ffprobe on `PATH`.
 
-### Run 1 — default command (as specified)
+### Run 1 — default command (generated fixture from `test/fixtures/svaf_test.mp4`)
+
+Command:
 
 ```powershell
-python python/svaf_bench_fastread.py --output-dir D:\Temp\opencode\svaf_fastread_bench
+python python/svaf_bench_fastread.py --output-dir D:\Temp\opencode\svaf_fastread_bench2
 ```
 
-Fixture: `D:\Temp\opencode\svaf_fastread_bench\long_80x.mp4` — 80 loops of
+Fixture: `D:\Temp\opencode\svaf_fastread_bench2\long_80x.mp4` — 80 loops of
 `test/fixtures/svaf_test.mp4` (9.0 s each, concat `-c copy`), probed duration
 720.000 s (12:00), 161 shots. **The default fixture is video-only (h264, no
 audio stream)**, so ASR and PANNs had nothing to run on.
 
-Recorded JSON (the long ffmpeg filter stderr inside the `deep` /
-`deep_sound` failure warning is trimmed with `...`; all timings, launch
-counts and other fields are verbatim):
+Recorded JSON (printed by the script, verbatim):
 
 ```json
 {
-  "source": "D:\\Temp\\opencode\\svaf_fastread_bench\\long_80x.mp4",
+  "source": "D:\\Temp\\opencode\\svaf_fastread_bench2\\long_80x.mp4",
+  "output_dir": "D:\\Temp\\opencode\\svaf_fastread_bench2",
   "read": {
-    "wall_ms": 16220,
+    "wall_ms": 1479,
     "launches": 3,
     "result": {
-      "depth": "read", "profile": "fast", "shots": 161, "words": 0,
+      "depth": "read",
+      "profile": "fast",
+      "shots": 161,
+      "words": 0,
       "subtitles": 0,
-      "timings_ms": {"shots": 918, "audio": 0, "asr": 0, "diarization": 0,
-                     "subtitles": 51, "ocr": 0, "sound": 0, "total": 16175},
-      "coverage": {"speech": null, "speaker": null, "text": null,
-                   "visual": null, "objects": null, "audio": null,
-                   "metadata": 1.0, "graph": null},
-      "warnings": ["ASR skipped: no audio stream"]
+      "timings_ms": {
+        "shots": 734,
+        "audio": 0,
+        "asr": 0,
+        "diarization": 0,
+        "subtitles": 32,
+        "ocr": 0,
+        "sound": 0,
+        "total": 1268
+      },
+      "coverage": {
+        "speech": null,
+        "speaker": null,
+        "text": null,
+        "visual": null,
+        "objects": null,
+        "audio": null,
+        "metadata": 1.0,
+        "graph": null
+      },
+      "warnings": [
+        "ASR skipped: no audio stream"
+      ]
     }
   },
   "deep": {
-    "wall_ms": 13339,
-    "launches": 6,
+    "wall_ms": 45902,
+    "launches": 11,
     "result": {
-      "depth": "deep", "profile": "fast", "shots": 161, "words": 0,
+      "depth": "deep",
+      "profile": "fast",
+      "shots": 161,
+      "words": 0,
       "subtitles": 0,
-      "timings_ms": {"shots": 811, "audio": 0, "asr": 0, "diarization": 0,
-                     "subtitles": 35, "ocr": 4150, "sound": 0, "total": 13285},
-      "coverage": {"speech": null, "speaker": null, "text": 0.0,
-                   "visual": null, "objects": null, "audio": null,
-                   "metadata": 1.0, "graph": null},
-      "warnings": ["ASR skipped: no audio stream",
-                   "ffmpeg raw frame extraction failed (ffmpeg 4294967284): ... Cannot allocate memory"]
+      "timings_ms": {
+        "shots": 780,
+        "audio": 0,
+        "asr": 0,
+        "diarization": 0,
+        "subtitles": 29,
+        "ocr": 44621,
+        "sound": 0,
+        "total": 45564
+      },
+      "coverage": {
+        "speech": null,
+        "speaker": null,
+        "text": 0.0067083333333333335,
+        "visual": null,
+        "objects": null,
+        "audio": null,
+        "metadata": 1.0,
+        "graph": null
+      },
+      "warnings": [
+        "ASR skipped: no audio stream"
+      ]
     }
   },
   "deep_sound": {
-    "wall_ms": 14306,
-    "launches": 6,
+    "wall_ms": 45868,
+    "launches": 11,
     "result": {
-      "depth": "deep", "profile": "fast", "shots": 161, "words": 0,
+      "depth": "deep",
+      "profile": "fast",
+      "shots": 161,
+      "words": 0,
       "subtitles": 0,
-      "timings_ms": {"shots": 996, "audio": 0, "asr": 0, "diarization": 0,
-                     "subtitles": 36, "ocr": 4378, "sound": 0, "total": 14227},
-      "coverage": {"speech": null, "speaker": null, "text": 0.0,
-                   "visual": null, "objects": null, "audio": null,
-                   "metadata": 1.0, "graph": null},
-      "warnings": ["ASR skipped: no audio stream",
-                   "ffmpeg raw frame extraction failed (ffmpeg 4294967284): ... Cannot allocate memory"]
+      "timings_ms": {
+        "shots": 771,
+        "audio": 0,
+        "asr": 0,
+        "diarization": 0,
+        "subtitles": 32,
+        "ocr": 44566,
+        "sound": 0,
+        "total": 45486
+      },
+      "coverage": {
+        "speech": null,
+        "speaker": null,
+        "text": 0.0067083333333333335,
+        "visual": null,
+        "objects": null,
+        "audio": null,
+        "metadata": 1.0,
+        "graph": null
+      },
+      "warnings": [
+        "ASR skipped: no audio stream"
+      ]
     }
   },
   "look": {
-    "wall_ms": 705,
+    "wall_ms": 712,
     "launches": 1,
     "result": {
-      "at": "06:00.000", "at_ms": 360000, "window_ms": 3000,
-      "frames": [357750, 359250, 360750, 362250],
-      "claims": 0, "gaps": 0
+      "at": "06:00.000",
+      "at_ms": 360000,
+      "window_ms": 3000,
+      "frames": [
+        357750,
+        359250,
+        360750,
+        362250
+      ],
+      "claims": 0,
+      "gaps": 0
     }
   },
   "perceive_first": {
-    "wall_ms": 2449,
+    "wall_ms": 1907,
     "launches": 4,
     "result": {
-      "at": "00:30.000", "at_ms": 30000,
-      "window": {"start_ms": 25000, "end_ms": 35000},
-      "ran": {"text": true, "sound": false}, "cached": false,
+      "at": "00:30.000",
+      "at_ms": 30000,
+      "window": {
+        "start_ms": 25000,
+        "end_ms": 35000
+      },
+      "ran": {
+        "text": true,
+        "sound": false
+      },
+      "cached": false,
       "observations": 4,
-      "coverage": {"text": {"total_ms": 10000, "ratio": 0.01782},
-                   "audio": {"total_ms": 10000, "ratio": null}},
+      "coverage": {
+        "text": {
+          "total_ms": 10000,
+          "ratio": 0.01782
+        },
+        "audio": {
+          "total_ms": 10000,
+          "ratio": null
+        }
+      },
       "perceived_windows": 3,
-      "warnings": ["sound perception failed: ffmpeg audio decode failed (ffmpeg 4294967274): no audio stream"]
+      "warnings": [
+        "sound perception failed: ffmpeg audio decode failed (ffmpeg 4294967274): no audio stream"
+      ]
     }
   },
   "perceive_repeat": {
-    "wall_ms": 32,
+    "wall_ms": 29,
     "launches": 1,
     "result": {
-      "at": "00:30.000", "at_ms": 30000,
-      "window": {"start_ms": 25000, "end_ms": 35000},
-      "ran": {"text": false, "sound": false}, "cached": true,
+      "at": "00:30.000",
+      "at_ms": 30000,
+      "window": {
+        "start_ms": 25000,
+        "end_ms": 35000
+      },
+      "ran": {
+        "text": false,
+        "sound": false
+      },
+      "cached": true,
       "observations": 4,
-      "coverage": {"text": {"total_ms": 10000, "ratio": 0.01782},
-                   "audio": {"total_ms": 10000, "ratio": null}},
+      "coverage": {
+        "text": {
+          "total_ms": 10000,
+          "ratio": 0.01782
+        },
+        "audio": {
+          "total_ms": 10000,
+          "ratio": null
+        }
+      },
       "perceived_windows": 3,
-      "warnings": ["sound perception failed: ffmpeg audio decode failed (ffmpeg 4294967274): no audio stream"]
+      "warnings": [
+        "sound perception failed: ffmpeg audio decode failed (ffmpeg 4294967274): no audio stream"
+      ]
     }
+  },
+  "fixture": {
+    "path": "D:\\Temp\\opencode\\svaf_fastread_bench2\\long_80x.mp4",
+    "source": "E:\\AI\\SVAF - AI Video reading\\SVAF\\test\\fixtures\\svaf_test.mp4",
+    "target_ms": 720000
   }
 }
 ```
@@ -148,27 +256,30 @@ Comparison against targets:
 
 | Step | Target | Measured | Verdict |
 |---|---|---|---|
-| `read` | ≤ 60 000 ms | 16 220 ms (3 launches) | met |
-| `deep` | ≤ 90 000 ms | 13 339 ms (6 launches) | time met, but **invalid for OCR**: 161-shot raw-frame extraction failed (`Cannot allocate memory`); `text` ratio 0.0 |
-| `deep_sound` | ≤ 120 000 ms | 14 306 ms (6 launches) | time met, but **invalid for OCR/PANNs**: same extraction failure; no audio stream so PANNs did not run |
-| `look` (4 frames) | 1 ffmpeg launch | 705 ms, 1 launch | met |
-| `perceive_first` (10 s) | ≤ 5 000 ms | 2 449 ms, 4 launches | met (text OCR only; sound warned no audio stream) |
-| `perceive_repeat` | cached, 0 launches | 32 ms, cached `true`, **1 launch** | text cached; sound was retried (1 ffmpeg audio-decode launch) because the failed sound step was not recorded as perceived |
+| `read` | ≤ 60 000 ms | 1 479 ms (3 launches) | met |
+| `deep` | ≤ 90 000 ms | 45 902 ms (11 launches) | met; OCR succeeded, `text` ratio 0.0067083333333333335, OCR 44 621 ms |
+| `deep_sound` | ≤ 120 000 ms | 45 868 ms (11 launches) | time met; OCR succeeded with the same `text` ratio, but PANNs did not run (no audio stream) so this is not a sound measurement |
+| `look` (4 frames) | 1 ffmpeg launch | 712 ms, 1 launch | met |
+| `perceive_first` (10 s) | ≤ 5 000 ms | 1 907 ms, 4 launches | met (text OCR only; sound warned no audio stream) |
+| `perceive_repeat` | cached, 0 launches | 29 ms, `cached: true`, **1 launch** | text cached; the failed sound step was retried with 1 audio-decode launch (see notes) |
 
-Notes on this run:
+Notes on Run 1:
 
-- The default looped fixture is silent and has 161 shots. Read depth finished
-  in 16.2 s with 3 ffmpeg/ffprobe launches (probe + video scan + subtitle
-  probe) and wrote 161 shot intervals + skipped text/speaker coverage.
-- Deep OCR failed on this fixture before recognising frames: the single
-  `select` expression with 161 `eq(n,...)` terms makes ffmpeg fail filter
-  initialization (`Error initializing filters` → `Cannot allocate memory`).
-  The same call succeeds with 80 selected frames and fails with 161, so this
-  is a many-shot limit in the raw-frame extraction path (outside Task 8's
-  files), not a model or network failure.
-- The repeat perceive call re-attempted sound because the first call's sound
-  failure left no `sound` entry in `perceived_windows`; text was a cached
-  no-op. This affects silent/audio-failure sources only.
+- These runs were recorded after `89c9075` (raw-frame selection chunked to
+  ≤ 32 frame indices per ffmpeg call) and `d632e90` (WAL
+  `synchronous=NORMAL`).
+- Deep OCR now succeeds on the 161-shot fixture: the 161 selected frames are
+  extracted in 6 ffmpeg calls (ceil(161 / 32)), counted in the 11 total
+  launches, OCR took 44 621 ms, and the warning is only `ASR skipped: no audio
+  stream` (no `Cannot allocate memory`).
+- `deep_sound` did not exercise PANNs because the default fixture is silent;
+  its OCR/timing is valid but its sound path is a no-op.
+- Read depth fell from 16 220 ms (pre-fix) to 1 479 ms with the same 3
+  launches.
+- On the silent fixture the repeat perceive call still retries the failed
+  sound step (`launches: 1`), because a failed sound span is not recorded in
+  `perceived_windows`; the text layer is a cached no-op. On an audio-bearing
+  source the repeat is a 0-launch cached no-op (Run 2).
 
 ### Run 2 — supplementary audio-bearing source
 
@@ -179,101 +290,205 @@ successful sound perceive:
 ```powershell
 python python/svaf_bench_fastread.py `
   --source "E:\AI\SVAF - AI Video reading\SVAF\test\fixtures\two_speakers.mp4" `
-  --output-dir D:\Temp\opencode\svaf_fastread_bench_audio
+  --output-dir D:\Temp\opencode\svaf_fastread_bench_audio2
 ```
 
-Fixture: `long_28x.mp4` — 28 loops of `test/fixtures/two_speakers.mp4`
-(25.9 s, h264 + aac), duration ≈ 725.2 s, 57 shots.
+Fixture: `D:\Temp\opencode\svaf_fastread_bench_audio2\long_28x.mp4` — 28
+loops of `test/fixtures/two_speakers.mp4` (25.9 s, h264 + aac), duration
+≈ 725.2 s, 57 shots, 1 292 words.
+
+Recorded JSON (printed by the script, verbatim):
 
 ```json
 {
-  "source": "D:\\Temp\\opencode\\svaf_fastread_bench_audio\\long_28x.mp4",
+  "source": "D:\\Temp\\opencode\\svaf_fastread_bench_audio2\\long_28x.mp4",
+  "output_dir": "D:\\Temp\\opencode\\svaf_fastread_bench_audio2",
   "read": {
-    "wall_ms": 108636,
+    "wall_ms": 21749,
     "launches": 6,
     "result": {
-      "depth": "read", "profile": "fast", "shots": 57, "words": 1292,
+      "depth": "read",
+      "profile": "fast",
+      "shots": 57,
+      "words": 1292,
       "subtitles": 0,
-      "timings_ms": {"shots": 5350, "audio": 192, "asr": 17609,
-                     "diarization": 0, "subtitles": 35, "ocr": 0,
-                     "sound": 0, "total": 108509},
-      "coverage": {"speech": 1.0, "speaker": null, "text": null,
-                   "visual": null, "objects": null, "audio": 1.0,
-                   "metadata": 1.0, "graph": null},
-      "warnings": ["scene scan produced no cuts; fallback to PySceneDetect",
-                   "shot detection fell back to ffmpeg I-frame scan"]
+      "timings_ms": {
+        "shots": 4434,
+        "audio": 198,
+        "asr": 13429,
+        "diarization": 0,
+        "subtitles": 35,
+        "ocr": 0,
+        "sound": 0,
+        "total": 21410
+      },
+      "coverage": {
+        "speech": 1.0,
+        "speaker": null,
+        "text": null,
+        "visual": null,
+        "objects": null,
+        "audio": 1.0,
+        "metadata": 1.0,
+        "graph": null
+      },
+      "warnings": [
+        "scene scan produced no cuts; fallback to PySceneDetect",
+        "shot detection fell back to ffmpeg I-frame scan"
+      ]
     }
   },
   "deep": {
-    "wall_ms": 87399,
-    "launches": 8,
+    "wall_ms": 35068,
+    "launches": 9,
     "result": {
-      "depth": "deep", "profile": "fast", "shots": 57, "words": 1292,
+      "depth": "deep",
+      "profile": "fast",
+      "shots": 57,
+      "words": 1292,
       "subtitles": 0,
-      "timings_ms": {"shots": 4522, "audio": 193, "asr": 28263,
-                     "diarization": 0, "subtitles": 37, "ocr": 19441,
-                     "sound": 0, "total": 86964},
-      "coverage": {"speech": 1.0, "speaker": null,
-                   "text": 0.00235776538993441, "visual": null,
-                   "objects": null, "audio": 1.0, "metadata": 1.0,
-                   "graph": null},
-      "warnings": ["scene scan produced no cuts; fallback to PySceneDetect",
-                   "shot detection fell back to ffmpeg I-frame scan"]
+      "timings_ms": {
+        "shots": 4826,
+        "audio": 205,
+        "asr": 26545,
+        "diarization": 0,
+        "subtitles": 41,
+        "ocr": 16838,
+        "sound": 0,
+        "total": 34767
+      },
+      "coverage": {
+        "speech": 1.0,
+        "speaker": null,
+        "text": 0.00235776538993441,
+        "visual": null,
+        "objects": null,
+        "audio": 1.0,
+        "metadata": 1.0,
+        "graph": null
+      },
+      "warnings": [
+        "scene scan produced no cuts; fallback to PySceneDetect",
+        "shot detection fell back to ffmpeg I-frame scan"
+      ]
     }
   },
   "deep_sound": {
-    "wall_ms": 139520,
-    "launches": 8,
+    "wall_ms": 47329,
+    "launches": 9,
     "result": {
-      "depth": "deep", "profile": "fast", "shots": 57, "words": 1292,
+      "depth": "deep",
+      "profile": "fast",
+      "shots": 57,
+      "words": 1292,
       "subtitles": 0,
-      "timings_ms": {"shots": 5063, "audio": 392, "asr": 30071,
-                     "diarization": 0, "subtitles": 36, "ocr": 19385,
-                     "sound": 22398, "total": 139356},
-      "coverage": {"speech": 1.0, "speaker": null,
-                   "text": 0.00235776538993441, "visual": null,
-                   "objects": null, "audio": 1.0, "metadata": 1.0,
-                   "graph": null},
-      "warnings": ["scene scan produced no cuts; fallback to PySceneDetect",
-                   "shot detection fell back to ffmpeg I-frame scan"]
+      "timings_ms": {
+        "shots": 4264,
+        "audio": 285,
+        "asr": 24158,
+        "diarization": 0,
+        "subtitles": 30,
+        "ocr": 15294,
+        "sound": 15107,
+        "total": 47059
+      },
+      "coverage": {
+        "speech": 1.0,
+        "speaker": null,
+        "text": 0.00235776538993441,
+        "visual": null,
+        "objects": null,
+        "audio": 1.0,
+        "metadata": 1.0,
+        "graph": null
+      },
+      "warnings": [
+        "scene scan produced no cuts; fallback to PySceneDetect",
+        "shot detection fell back to ffmpeg I-frame scan"
+      ]
     }
   },
   "look": {
-    "wall_ms": 342,
+    "wall_ms": 325,
     "launches": 1,
     "result": {
-      "at": "06:02.631", "at_ms": 362631, "window_ms": 3000,
-      "frames": [360381, 361881, 363381, 364881],
-      "claims": 1, "gaps": 0
+      "at": "06:02.631",
+      "at_ms": 362631,
+      "window_ms": 3000,
+      "frames": [
+        360381,
+        361881,
+        363381,
+        364881
+      ],
+      "claims": 1,
+      "gaps": 0
     }
   },
   "perceive_first": {
-    "wall_ms": 1914,
+    "wall_ms": 1763,
     "launches": 4,
     "result": {
-      "at": "00:30.000", "at_ms": 30000,
-      "window": {"start_ms": 25000, "end_ms": 35000},
-      "ran": {"text": true, "sound": true}, "cached": false,
+      "at": "00:30.000",
+      "at_ms": 30000,
+      "window": {
+        "start_ms": 25000,
+        "end_ms": 35000
+      },
+      "ran": {
+        "text": true,
+        "sound": true
+      },
+      "cached": false,
       "observations": 10,
-      "coverage": {"text": {"total_ms": 10000, "ratio": 0.01755},
-                   "audio": {"total_ms": 10000, "ratio": 1.0}},
+      "coverage": {
+        "text": {
+          "total_ms": 10000,
+          "ratio": 0.01755
+        },
+        "audio": {
+          "total_ms": 10000,
+          "ratio": 1.0
+        }
+      },
       "perceived_windows": 4,
       "warnings": []
     }
   },
   "perceive_repeat": {
-    "wall_ms": 16,
+    "wall_ms": 15,
     "launches": 0,
     "result": {
-      "at": "00:30.000", "at_ms": 30000,
-      "window": {"start_ms": 25000, "end_ms": 35000},
-      "ran": {"text": false, "sound": false}, "cached": true,
+      "at": "00:30.000",
+      "at_ms": 30000,
+      "window": {
+        "start_ms": 25000,
+        "end_ms": 35000
+      },
+      "ran": {
+        "text": false,
+        "sound": false
+      },
+      "cached": true,
       "observations": 10,
-      "coverage": {"text": {"total_ms": 10000, "ratio": 0.01755},
-                   "audio": {"total_ms": 10000, "ratio": 1.0}},
+      "coverage": {
+        "text": {
+          "total_ms": 10000,
+          "ratio": 0.01755
+        },
+        "audio": {
+          "total_ms": 10000,
+          "ratio": 1.0
+        }
+      },
       "perceived_windows": 4,
       "warnings": []
     }
+  },
+  "fixture": {
+    "path": "D:\\Temp\\opencode\\svaf_fastread_bench_audio2\\long_28x.mp4",
+    "source": "E:\\AI\\SVAF - AI Video reading\\SVAF\\test\\fixtures\\two_speakers.mp4",
+    "target_ms": 720000
   }
 }
 ```
@@ -282,24 +497,24 @@ Comparison against targets (Run 2):
 
 | Step | Target | Measured | Verdict |
 |---|---|---|---|
-| `read` | ≤ 60 000 ms | 108 636 ms (6 launches) | **not met** on this audio fixture (ASR 17.6 s; 85 s of the total is outside the recorded layer timings) |
-| `deep` | ≤ 90 000 ms | 87 399 ms (8 launches) | met (OCR 19.4 s, ASR 28.3 s; ~34 s outside layer timings) |
-| `deep_sound` | ≤ 120 000 ms | 139 520 ms (8 launches) | **not met** (PANNs 22.4 s, OCR 19.4 s, ASR 30.1 s; ~62 s outside layer timings) |
-| `look` (4 frames) | 1 ffmpeg launch | 342 ms, 1 launch | met |
-| `perceive_first` (10 s) | ≤ 5 000 ms | 1 914 ms, 4 launches | met (text + sound) |
-| `perceive_repeat` | cached, 0 launches | 16 ms, 0 launches, cached `true` | met |
+| `read` | ≤ 60 000 ms | 21 749 ms (6 launches) | met (ASR 13 429 ms; pre-fix it was 108 636 ms) |
+| `deep` | ≤ 90 000 ms | 35 068 ms (9 launches) | met (OCR 16 838 ms, ASR 26 545 ms; `text` ratio 0.00235776538993441) |
+| `deep_sound` | ≤ 120 000 ms | 47 329 ms (9 launches) | met (OCR 15 294 ms, ASR 24 158 ms, PANNs 15 107 ms; pre-fix it was 139 520 ms) |
+| `look` (4 frames) | 1 ffmpeg launch | 325 ms, 1 launch | met |
+| `perceive_first` (10 s) | ≤ 5 000 ms | 1 763 ms, 4 launches | met (text + sound; 10 observations) |
+| `perceive_repeat` | cached, 0 launches | 15 ms, 0 launches, `cached: true` | met |
 
 Notes on Run 2:
 
 - On a source with audio, the repeat perceive call is a true cached no-op
   (`cached: true`, `ran: {text: false, sound: false}`, `launches: 0`).
-- The scene scan produced no cuts on the looped audio fixture and fell back
-  to PySceneDetect then the I-frame scan (6 launches for read, 8 for deep).
-- Read/deep/deep_sound wall time is dominated by work not accounted for in
-  `timings_ms` (per-observation store writes / v1 projection export / first-run
-  warm-up were not broken down in Task 8); `read` exceeded its 60 s target on
-  this audio fixture and `deep_sound` exceeded 120 s. The default-fixture run
-  (#1) met the read time only because it is silent and OCR failed early.
+- The 57 selected OCR frames are extracted in 2 ffmpeg calls (ceil(57 / 32)),
+  counted in the 9 launches for `deep` / `deep_sound`; the silent default run
+  uses 6 chunk calls for its 161 frames.
+- The scene scan still produced no cuts on the looped audio fixture and fell
+  back to PySceneDetect then the I-frame scan (the two warning strings in both
+  runs); this is pre-existing behavior and is reflected in the launch counts
+  (6 for read, 9 for deep).
 
 ### Accuracy tiers
 

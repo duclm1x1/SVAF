@@ -65,8 +65,12 @@ line. The line is omitted when everything relevant was run.
   short-circuited entirely when the run was `deep` with `sound=True`). A
   repeated or overlapping call returns the existing facts with
   `ran: {text: false, sound: false}`, `cached: true`, no ffmpeg launch and no
-  model inference. New observations clear the stale zoom cache for the
-  window. Pixels never come from perceive; use `svaf_look` for those.
+  model inference **when the requested layers were perceived successfully**.
+  A previously failed sound step on a silent or no-audio source is not
+  recorded in `perceived_windows`, so a repeat retries it with one
+  audio-decode launch (see the benchmark notes). New observations clear the
+  stale zoom cache for the window. Pixels never come from perceive; use
+  `svaf_look` for those.
 
 ## Coverage semantics
 
@@ -115,17 +119,14 @@ cited answer`
    the pixels or the context has no text/visual evidence at that timestamp.
 4. `svaf_perceive_window {svaf_path: index, at, window_ms: 5000, layers: "text,sound"}` —
    a 10 s span around the timestamp when the `not_run` line lists text or
-   sound (repeat calls are cached no-ops).
+   sound (repeat calls are cached no-ops when the layers were perceived
+   successfully).
 5. `svaf_answer {svaf_path: index, at}` or `svaf_query_video` for cited
    facts; `svaf_verify_video` checks every claim's evidence.
 6. `svaf_ingest(depth="deep")` only if a full precomputed OCR/sound index is
    needed.
 
 ### Recorded CLI walkthrough on the read-depth fixture index
-
-The same loop through the CLI equivalents (`ingest-v2` → `build_context`
-(`svaf_read`) → `look` → `perceive` → answer from returned facts) on the
-loop-built fixture from the benchmark:
 
 The same loop through the CLI equivalents on the loop-built 12-minute
 read-depth fixture (`long_80x.mp4`: `test/fixtures/svaf_test.mp4` repeated 80×;
