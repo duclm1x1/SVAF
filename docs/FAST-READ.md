@@ -62,14 +62,18 @@ line. The line is omitted when everything relevant was run.
   `skipped`, and only those spans are replaced — subtitle observations and
   deep/previous OCR coverage are untouched. Sound: PANNs runs only on the
   parts not yet covered by `perceived_windows` with layer `sound` (and is
-  short-circuited entirely when the run was `deep` with `sound=True`). A
+  skipped entirely when the run was `deep` with `sound=True`, or when the run
+  config records `has_audio: false`, in which case no source is resolved and
+  no audio decode is launched). Silences from the trimmed audio clip are
+  converted to clip-relative timestamps before sound-event detection. A
   repeated or overlapping call returns the existing facts with
   `ran: {text: false, sound: false}`, `cached: true`, no ffmpeg launch and no
-  model inference **when the requested layers were perceived successfully**.
-  A previously failed sound step on a silent or no-audio source is not
-  recorded in `perceived_windows`, so a repeat retries it with one
-  audio-decode launch (see the benchmark notes). New observations clear the
-  stale zoom cache for the window. Pixels never come from perceive; use
+  model inference when the requested layers succeeded or had nothing to do
+  (including a video-only source). A failed extraction is reported with
+  `cached: false`; a previously failed sound step on an audio-bearing source
+  is not recorded in `perceived_windows`, so a repeat retries it. New
+  observations refresh the FTS search index, invalidate stale vectors and
+  clear the zoom cache for the window. Pixels never come from perceive; use
   `svaf_look` for those.
 
 ## Coverage semantics
@@ -188,9 +192,7 @@ the fixture is video-only, with on-screen text `SCENE ONE`, `SCENE TWO`,
     "window": {"start_ms": 1000, "end_ms": 7000},
     "layers": ["text", "sound"], "ran": {"text": true, "sound": false},
     "cached": false, "observations": 3,
-    "perceived_windows": 3,
-    "warnings": ["sound perception failed: ffmpeg audio decode failed
-                  (ffmpeg 4294967274): no audio stream"]}
+    "perceived_windows": 3, "warnings": []}
    ```
 
    Returned text facts (RapidOCR on the skipped spans; 2 frames per shot,
@@ -202,8 +204,11 @@ the fixture is video-only, with on-screen text `SCENE ONE`, `SCENE TWO`,
    | `text_track` | `00:03.750–00:05.283` | `SCENE TWO` |
    | `text_track` | `00:06.250–00:06.783` | `SCENE THREE` |
 
-   The failed sound layer kept the text results and left the `sound` windows
-   unrecorded (so a repeat retries only sound; the text spans are cached).
+   The video-only source has `has_audio: false` in the run config, so the
+   sound layer is skipped before source resolution or audio decode: no sound
+   warning is emitted and the text results are recorded. A repeat call returns
+   the same 3 observations with `ran: {text: false, sound: false}`,
+   `cached: true`, `warnings: []`, and no ffmpeg launch.
 
 5. **Answer from the returned facts.**
 
