@@ -75,7 +75,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_reader.py` | Query interface: `seek`, `search`, `summarize`, `to_prompt` |
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
-| `python/svaf_mcp_server.py` | MCP server exposing 18 tools (MCP SDK 2.x) |
+| `python/svaf_mcp_server.py` | MCP server exposing 24 tools (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
 | `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |
@@ -84,7 +84,10 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_agent_vision.py` | Agent vision manifest/replay contract |
 | `python/svaf_answer.py` | Deterministic cited answer at a timestamp |
 | `python/svaf_context.py` | One-call token-budgeted `<video_content>` context |
-| `python/svaf_look.py` | Source-frame inspection at a timestamp |
+| `python/svaf_look.py` | Source-frame inspection at a timestamp (one ffmpeg decode) |
+| `python/svaf_scan.py` | Single-pass scene scan, dual-rate audio decode + silencedetect, chunked raw-frame iterator |
+| `python/svaf_perceive.py` | On-demand window perception: gap-only OCR + sound, coverage/config updates, cache invalidation |
+| `python/svaf_bench_fastread.py` | Fast-read benchmark (read/deep/deep+sound/look/perceive on a generated 12-minute fixture) |
 | `python/svaf_actions.py` | Temporal action tracks from shot evidence |
 | `python/svaf_prewarm.py` | Background neural-model prewarm |
 | `python/svaf_web.py` | Local web player (timeline, query, frame inspect) |
@@ -100,7 +103,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_fusion_bench.py` | Cross-modal (speech/visual/OCR/sound) scorer |
 | `python/svaf_query.py` | FTS5 retrieval, cited query planner, zoom cache, verify |
 | `python/svaf_der.py` | Frame-based diarization error rate |
-| `python/svaf_ingest.py` | v2 ingest profiles (`fast`/`balanced`/`max`) writing a `.svaf` index |
+| `python/svaf_ingest.py` | v2 ingest (`depth="read"` fast skeleton by default; `"deep"` with `fast`/`balanced`/`max` profiles) writing a `.svaf` index |
 
 ## v2 full-context storage (Wave 1)
 

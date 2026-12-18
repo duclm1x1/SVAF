@@ -62,7 +62,7 @@ VISION_MODEL = os.environ.get("SVAF_VISION_MODEL", "claude-haiku-4-5-20251001")
 
 mcp = MCPServer(
     "svaf_mcp",
-    version="3.0.0",
+    version="3.1.0",
     subscriptions=False,
     instructions=(
         "SVAF turns video into a cited v2 evidence index. Call `svaf_ingest` "

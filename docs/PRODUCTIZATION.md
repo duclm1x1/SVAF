@@ -1,6 +1,6 @@
 # Productization — install, host, connect any LLM
 
-SVAF v3.0.0 ships as a Python package, a wheel, a Docker image, a CLI and an MCP
+SVAF v3.1.0 ships as a Python package, a wheel, a Docker image, a CLI and an MCP
 server. The canonical LLM surface is `svaf_read`; the canonical ingest is
 `svaf_ingest`.
 

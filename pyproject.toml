@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "svaf"
-version = "3.0.0"
+version = "3.1.0"
 description = "Semantic Video Abstraction Format: a cited, model-agnostic video evidence index for LLMs"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -71,6 +71,7 @@ py-modules = [
   "svaf_agent_vision",
   "svaf_answer",
   "svaf_asr",
+  "svaf_bench_fastread",
   "svaf_cli",
   "svaf_context",
   "svaf_converter",
@@ -87,6 +88,7 @@ py-modules = [
   "svaf_ingest",
   "svaf_look",
   "svaf_mcp_server",
+  "svaf_perceive",
   "svaf_motion",
   "svaf_multilingual",
   "svaf_ocr_densify",
@@ -95,6 +97,7 @@ py-modules = [
   "svaf_query",
   "svaf_read_bench",
   "svaf_reader",
+  "svaf_scan",
   "svaf_sound",
   "svaf_sound_bench",
   "svaf_sound_esc50",

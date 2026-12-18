@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v3.0.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v3.1.0-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -38,6 +38,7 @@
 - **One document per video** — a v2 `.svaf` evidence index plus a v1 projection. Searchable, seekable, quotable.
 - **One-call LLM context** — `svaf_read` returns cited facts, coverage and gaps under a token budget.
 - **Pixel-on-demand verification** — `svaf_look` returns actual source frames at a timestamp, plus the claims they verify.
+- **Fast read by default** — one-pass ffmpeg scan + parallel ASR/subtitles return a readable skeleton fast; OCR, PANNs and diarization run batched in `deep` mode or on demand for a time window (`svaf_perceive_window`).
 - **Temporal action tracks** — `svaf_build_tracks` / `svaf_tracks` expose merged action spans with motion and evidence.
 - **Full-context layers** — word ASR, shots, OCR, sound events, optional vision and diarization.
 - **Any source** — `facebook`, `youtube`, `tiktok`, `twitter/x`, `instagram`, `reddit`, `vimeo`, HLS `.m3u8`, DASH `.mpd`, direct HTTP, and 11 local container formats.
@@ -105,9 +106,11 @@ the ingest/CLI/MCP round-trips. OCR assertions skip when `rapidocr` is absent.
 
 ```bash
 pip install ".[mcp]"                 # or: pip install ".[mcp,neural,sound,oauth]"
-svaf ingest-v2 "local.mp4" --profile balanced --sound
+svaf ingest-v2 "local.mp4"           # fast read skeleton (shots + ASR + subtitles + audio activity)
+svaf ingest-v2 "local.mp4" --deep --profile balanced --sound   # full eager layers
 svaf actions-build "local.svaf"
 svaf look "local.svaf" 02:45 --frames 4
+svaf perceive "local.svaf" 02:45 --window-ms 5000   # OCR + sound for that window only
 svaf-mcp --http                      # stdio by default; HTTP on :8090
 ```
 
@@ -121,10 +124,35 @@ docker compose up --build
 See [docs/PRODUCTIZATION.md](docs/PRODUCTIZATION.md) for auth, hosted clients
 and the OpenAI/Gemini schemas.
 
-The canonical MCP flow is `svaf_ingest` → `svaf_read`. One call returns a
-token-budgeted `<video_content>` block with timestamps, citations, coverage and
-gaps. `svaf_query_video`, `svaf_answer`, `svaf_zoom_video`, `svaf_verify_video`
-and `svaf_coverage` are focused follow-ups.
+The canonical MCP flow is `svaf_ingest` → `svaf_read`. `svaf_ingest` defaults
+to `depth="read"` (a fast skeleton: shots, word ASR, subtitles, audio
+activity); `svaf_read` returns a token-budgeted `<video_content>` block with
+timestamps, citations, coverage and a `not_run:` line naming layers that can be
+filled on demand. Use `svaf_look` (source pixels) or `svaf_perceive_window`
+(OCR + sound for a <= 60 s window, gap-only and cached on repeat), or
+`svaf_ingest(depth="deep")` when a full eager index is needed.
+`svaf_query_video`, `svaf_answer`, `svaf_zoom_video`, `svaf_verify_video` and
+`svaf_coverage` are focused follow-ups.
+
+### Fast read (default)
+
+`ingest_v2` defaults to `depth="read"`: one ffmpeg pass finds shots
+(`svaf_scan.py`) while ASR, subtitles and audio silence/activity run in
+parallel. OCR, PANNs sound events, diarization and API vision are recorded as
+`skipped` (`not run: on-demand layer (...)`) and listed in `svaf_read`'s
+`not_run:` line instead of blocking the first read. `--deep` /
+`depth="deep"` runs the eager layers with in-memory batched RapidOCR and
+batched PANNs; `svaf_perceive_window` / `svaf perceive` fills OCR and sound for
+one time window using the same extractors.
+
+On a 12-minute audio-bearing source: read **~26 s**, deep **~41 s**, deep +
+sound **~60 s**, 10 s window perceive **~2 s** (cached repeat 0 ffmpeg
+launches). An A/B on Elephants Dream (10:54) against the pre-fast-read core
+measured **2.84x** faster full parity and **9.10x** faster default ingest with
+identical ASR, speaker turns and PANNs output. See
+[docs/FAST-READ.md](docs/FAST-READ.md),
+[docs/FAST-READ-BENCHMARK.md](docs/FAST-READ-BENCHMARK.md) and
+[docs/FAST-READ-AB.md](docs/FAST-READ-AB.md).
 
 ### CLI (JSON out)
 
@@ -178,11 +206,12 @@ python python/svaf_mcp_server.py --http --port 9000
 
 Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-The server exposes 23 tools with flat arguments; the canonical subset is
+The server exposes 24 tools with flat arguments; the canonical subset is
 `svaf_ingest`, `svaf_ingest_async`, `svaf_job_status`, `svaf_read`, `svaf_look`,
-`svaf_query_video`, `svaf_answer`, `svaf_zoom_video`, `svaf_verify_video`,
-`svaf_coverage`, `svaf_build_tracks`, `svaf_tracks`, `svaf_vision_manifest`,
-`svaf_apply_vision` and `svaf_clip_video`. See [docs/MCP.md](docs/MCP.md).
+`svaf_perceive_window`, `svaf_query_video`, `svaf_answer`, `svaf_zoom_video`,
+`svaf_verify_video`, `svaf_coverage`, `svaf_build_tracks`, `svaf_tracks`,
+`svaf_vision_manifest`, `svaf_apply_vision` and `svaf_clip_video`. See
+[docs/MCP.md](docs/MCP.md).
 
 ### v2 full-context index (canonical)
 
@@ -195,13 +224,16 @@ projection.
 # Import an existing v1 document into a v2 index
 python python/svaf_cli.py store-import output/episode.svaf.json output/episode.svaf
 
-# Ingest directly into a v2 index (shots + word ASR + subtitle/OCR text)
-python python/svaf_cli.py ingest-v2 "https://www.youtube.com/watch?v=..." --profile fast
-python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced
-python python/svaf_cli.py ingest-v2 "local.mp4" --profile max
-python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced --sound
-python python/svaf_cli.py ingest-v2 "local.mp4" --profile balanced --vision
-python python/svaf_cli.py ingest-v2 "local.mp4" --profile fast --asr-mode api
+# Ingest directly into a v2 index (default depth=read: fast skeleton)
+python python/svaf_cli.py ingest-v2 "local.mp4"
+python python/svaf_cli.py ingest-v2 "https://www.youtube.com/watch?v=..." --asr-mode api
+# Full eager layers (OCR + audio events; max adds diarization)
+python python/svaf_cli.py ingest-v2 "local.mp4" --deep --profile balanced
+python python/svaf_cli.py ingest-v2 "local.mp4" --deep --profile max
+python python/svaf_cli.py ingest-v2 "local.mp4" --deep --profile balanced --sound
+python python/svaf_cli.py ingest-v2 "local.mp4" --deep --profile balanced --vision
+# On-demand OCR + sound for one timestamp window (fills only skipped layers)
+python python/svaf_cli.py perceive output/episode.svaf 12:35 --window-ms 5000
 
 # Agent-provided vision (no separate vision key)
 python python/svaf_cli.py vision-manifest "local.mp4" --output-dir work
@@ -233,9 +265,16 @@ python python/svaf_cli.py clip output/episode.svaf 12:35 12:45 --output clip.mp4
 python python/svaf_cli.py store-export output/episode.svaf output/episode.v1.json
 ```
 
-Profiles: `fast` = shots + word ASR + 1 OCR frame/shot; `balanced` adds
-ffmpeg audio events and 2 OCR frames/shot; `max` adds speaker diarization and
-3 OCR frames/shot. Diarization prefers pyannote when `HF_TOKEN` is set and
+`ingest-v2` defaults to `depth="read"` (shots, word ASR, subtitles and audio
+silence/activity; OCR, PANNs sound events, diarization and API vision are
+recorded `skipped` as `not run: on-demand layer (...)` and listed in
+`svaf_read`'s `not_run:` line). Add `--deep` (or MCP `depth="deep"`) to run the
+eager layers: `profile="fast"` = 1 OCR frame/shot; `balanced` adds ffmpeg audio
+events and 2 OCR frames/shot; `max` adds speaker diarization and 3 OCR
+frames/shot; `--sound` adds PANNs and `--vision` adds the paid vision layer.
+`profile`, `sound` and `vision` only apply with `depth="deep"`;
+`svaf_ingest_agent_vision` pins deep. Diarization prefers pyannote when
+`HF_TOKEN` is set and
 otherwise uses the open SpeechBrain ECAPA model, so `max` works without a
 token (`SVAF_DIARIZER=auto|pyannote|speechbrain|off`; `SVAF_DIARIZER_THRESHOLD`
 defaults to 0.85; measured DER is in
@@ -273,7 +312,7 @@ such as DeepSeek cannot replace diarization.
 
 ### Sound understanding
 
-`ingest-v2 --sound` adds PANNs AudioSet labels (gunfire, music, sirens,
+`ingest-v2 --deep --sound` adds PANNs AudioSet labels (gunfire, music, sirens,
 vehicles, footsteps, alarms) as `sound_event` observations with evidence.
 The model is local and opt-in because inference is heavy for long videos.
 DeepSeek can read the resulting labels but cannot hear the audio itself. A

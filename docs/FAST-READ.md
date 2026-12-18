@@ -233,4 +233,6 @@ the fixture is video-only, with on-screen text `SCENE ONE`, `SCENE TWO`,
 ## Benchmark
 
 See [FAST-READ-BENCHMARK.md](FAST-READ-BENCHMARK.md) for the protocol, targets,
-and the recorded numbers from `python python/svaf_bench_fastread.py`.
+and the recorded numbers from `python python/svaf_bench_fastread.py`. See
+[FAST-READ-AB.md](FAST-READ-AB.md) for the A/B against the pre-fast-read core
+on Elephants Dream (timings plus word, speaker, PANNs, shot and OCR deltas).

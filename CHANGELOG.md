@@ -1,5 +1,77 @@
 # Changelog
 
+## 3.1.0 — 2026-12-18
+
+### Added
+- Fast-read ingest: `ingest_v2(..., depth="read"|"deep")` with `read` as the new
+  default. `read` runs shots + word ASR + subtitles + audio silence/activity
+  (parallel workers, one-pass scanner); OCR, PANNs, diarization and API vision
+  are recorded `skipped` with `not run: on-demand layer (...)` reasons. `deep`
+  runs the eager layers for the chosen `profile` (CLI `--deep`, MCP
+  `svaf_ingest(depth="deep")`; `svaf_ingest_agent_vision` pins deep).
+  `ingest_v2` results add `depth` and per-layer `timings_ms`.
+- `svaf_scan.py`: single-pass ffmpeg scene scan (`select='gt(scene,0.2)',showinfo`,
+  PySceneDetect fallback), one ffmpeg audio decode producing 16 kHz + 32 kHz
+  WAVs and `silencedetect` events, and chunked raw-frame extraction with
+  per-chunk `-ss` seek and temp-file stderr capture.
+- `svaf_perceive.py`: gap-only on-demand perception. MCP `svaf_perceive_window`
+  and CLI `perceive <index> <at>` fill OCR + sound for a <= 60 s window, replace
+  only `skipped` coverage, track `perceived_windows` in run config, refresh FTS
+  + invalidate vector/zoom caches, and short-circuit cached repeats with no
+  ffmpeg/model work. Video-only sources skip sound; failed sound steps stay
+  retryable.
+- `svaf_read` emits a `not_run:` hint line (text OCR, sound, speaker) with the
+  follow-up tools; MCP instructions describe the loop
+  `svaf_ingest -> svaf_read -> svaf_look / svaf_perceive_window`.
+- Batched in-memory OCR: `svaf_extract.ocr_shots` + `OcrTaskResult` run
+  RapidOCR on raw frame arrays (one frame-extraction pass, 32 timestamps per
+  ffmpeg call, optional worker threads). `svaf_look` extracts all requested
+  frames in one ffmpeg decode.
+- Batched PANNs: `detect_sound_events` accepts `wav_path`, `silences` and
+  `batch_size=32`, skipping windows fully inside detected silence while keeping
+  the 1 s / 0.5 s grid and merge rule; `transcribe_words` accepts a predecoded
+  `wav_path`.
+- Store helpers: `coverage_spans`, `replace_coverage_spans`,
+  `get_run_config`/`update_run_config`, `clear_zoom_cache`; `index_search`
+  clears `vector_index_run_id` so in-place writers cannot leave stale vectors.
+  WAL connections use `PRAGMA synchronous=NORMAL`.
+- Benchmark + docs: `python/svaf_bench_fastread.py` (12-minute generated
+  fixture), `docs/FAST-READ.md`, `docs/FAST-READ-BENCHMARK.md`,
+  `docs/FAST-READ-AB.md` (A/B vs pre-fast-read core on Elephants Dream),
+  `docs/RELEASE-v3.1.0.md`, `test/fixtures/fastread_qa.json`.
+- MCP adds `svaf_perceive_window` (24 tools total); CLI adds `perceive` and
+  `ingest-v2 --deep`.
+
+### Changed
+- `ingest-v2` and MCP `svaf_ingest` default to `depth="read"`; `profile`,
+  `sound` and `vision` only take effect with `depth="deep"` (`sound`/`vision`
+  in read warn and are ignored; `vision_replay` still applies).
+- `svaf_read` coverage tracks the read/deep split; partially subtitled shots
+  in read get `partial` (subtitle) + `skipped` (OCR) spans.
+- `svaf_look` probes dimensions/fps via OpenCV and encodes JPEG in Python with
+  a per-frame ffmpeg fallback only when probe info is unavailable.
+- `svaf_ingest_async` accepts `depth`; `svaf_ingest_agent_vision` pins deep.
+
+### Performance
+- 12-minute audio-bearing benchmark (`docs/FAST-READ-BENCHMARK.md`): read
+  ~26 s (6 ffmpeg/ffprobe launches), deep ~41 s, deep + sound ~60 s, look 4
+  frames ~0.3 s (1 launch), 10 s perceive ~2 s (cached repeat 0 launches).
+  A/B on Elephants Dream (10:54): old core 6:01 vs new full 2:07 (**2.84x**);
+  old default 85.1 s vs new default 9.35 s (**9.10x**); ASR words, speaker
+  turns and PANNs events matched (100%, 100%, >=99.5%); scene cuts and
+  low-resolution OCR differ (see `docs/FAST-READ-AB.md`).
+
+### Fixed
+- Streaming raw-frame ffmpeg stderr is captured to a temp file instead of an
+  unread pipe (prevents deadlock on error-heavy inputs) and zero-frame
+  non-zero exits raise `ExtractorUnavailable` with the stderr tail.
+- Many-shot OCR no longer fails ffmpeg filter init (`Cannot allocate memory`
+  at 161 selected frames) thanks to 32-frame chunks with seek.
+- Perceive converts `decode_audio`'s absolute silence spans back to
+  clip-relative times before PANNs (no dropped sound events when start > 0).
+- Per-observation SQLite commits no longer fsync each write (removed ~85 s of
+  overhead on a 12-minute audio ingest).
+
 ## 3.0.0 — 2026-12-16
 
 ### Added

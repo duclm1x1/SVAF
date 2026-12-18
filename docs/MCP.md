@@ -8,11 +8,12 @@ using the MCP Python SDK **2.x** (`mcp>=2,<3`).
 
 | Tool | Purpose |
 |---|---|
-| `svaf_ingest` | Build a v2 `.svaf` index (profile, sound, ASR, optional replay) |
+| `svaf_ingest` | Build a v2 `.svaf` index (`depth="read"` default / `"deep"`, profile, sound, ASR, optional replay) |
 | `svaf_ingest_async` | Start a background ingest job and return a job id |
 | `svaf_job_status` | Check queued/running/completed/failed job status |
-| `svaf_read` | One-call, token-budgeted `<video_content>` context with citations and gaps |
+| `svaf_read` | One-call, token-budgeted `<video_content>` context with citations, gaps and `not_run:` hints |
 | `svaf_look` | Actual source frames at a timestamp as MCP image content + claims |
+| `svaf_perceive_window` | Fill skipped OCR/sound layers for a <= 60 s window around a timestamp |
 | `svaf_query_video` | Hybrid retrieval + cited claims at an optional timestamp |
 | `svaf_answer` | Deterministic cited answer at a timestamp |
 | `svaf_zoom_video` | Observations, claims and coverage around one timestamp |
@@ -27,6 +28,13 @@ using the MCP Python SDK **2.x** (`mcp>=2,<3`).
 All `index` / `svaf_path` arguments accept `.svaf`, `.svaf.json`, or a cached
 source. A v1 projection without a sibling v2 index is imported into a temporary
 store, so an LLM does not need to know which format it has.
+
+`svaf_ingest` defaults to `depth="read"` (fast skeleton: shots, word ASR,
+subtitles, audio activity). Its `not_run:` line names layers that can be filled
+with `svaf_look` (source pixels) or `svaf_perceive_window` (OCR + sound for a
+window, gap-only, cached on repeat); pass `depth="deep"` for the eager layers
+(`profile`, `sound`, `vision` only apply in deep). See
+[FAST-READ.md](FAST-READ.md).
 
 ## Other tools
 
@@ -52,6 +60,7 @@ All arguments are flat objects — no nested `params` wrapper.
 | `svaf_ingest_agent_vision` | no | `input` (required), `replay_path` (required), `profile`, `output_dir`, `asr_mode` |
 | `svaf_query_video` | yes | `svaf_path` (required), `question` (required), `at`, `window_ms`, `top_k` |
 | `svaf_zoom_video` | yes | `svaf_path`, `at`, `window_ms`, `layers`, `max_items` |
+| `svaf_perceive_window` | no | `svaf_path` (required), `at` (required), `window_ms` (0-30000, default 5000), `layers` (`text,sound`), `frames` (1-5, default 2) |
 | `svaf_verify_video` | yes | `svaf_path`, `at`, `window_ms` |
 | `svaf_clip_video` | no | `svaf_path`, `start`, `end`, `output` |
 
