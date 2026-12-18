@@ -154,6 +154,55 @@ def test_iter_raw_frames_chunks_ffmpeg_invocations(tmp_path, monkeypatch):
     ))
     assert [t for t, _ in frames] == timestamps
     assert len(calls) == math.ceil(200 / svaf_scan._RAW_FRAME_CHUNK)
+    assert all("-ss" in command for command in calls[1:])
+
+
+@needs_ffmpeg
+def test_iter_raw_frames_chunk_seek_matches_full_decode(tmp_path, monkeypatch):
+    generate(tmp_path, duration_ms=9000)
+    video = tmp_path / "synthetic.mp4"
+    timestamps = [i * 100 for i in range(90)]
+    real_popen = svaf_scan.subprocess.Popen
+    calls = []
+
+    def counting_popen(*args, **kwargs):
+        calls.append(args[0] if args else kwargs.get("args"))
+        return real_popen(*args, **kwargs)
+
+    monkeypatch.setattr(svaf_scan.subprocess, "Popen", counting_popen)
+    seeked = list(iter_raw_frames(
+        video, timestamps, fps=10.0, width=320, height=180
+    ))
+    assert len(calls) == 3
+    assert all("-ss" in command for command in calls[1:])
+
+    monkeypatch.setattr(svaf_scan.subprocess, "Popen", real_popen)
+    full = list(iter_raw_frames(
+        video, timestamps, fps=10.0, width=320, height=180, start_ms=0
+    ))
+    assert [t for t, _ in seeked] == timestamps
+    assert [t for t, _ in full] == timestamps
+    assert all(
+        np.array_equal(left, right)
+        for (_, left), (_, right) in zip(seeked, full)
+    )
+
+
+def test_decode_audio_parses_negative_silence_start(tmp_path, monkeypatch):
+    class FakeResult:
+        returncode = 0
+        stderr = "silence_start: -0.023\nsilence_end: 1.000\n"
+
+    monkeypatch.setattr(
+        svaf_scan.subprocess, "run",
+        lambda *_a, **_k: FakeResult(),
+    )
+    bundle = decode_audio(
+        tmp_path / "x.mp4", workdir=tmp_path / "w", length_ms=2000
+    )
+    assert bundle.silences == [
+        {"kind": "silence", "t_start_ms": 0, "t_end_ms": 1000}
+    ]
 
 
 def test_iter_raw_frames_failure_reports_stderr_without_pipe(monkeypatch):

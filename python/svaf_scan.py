@@ -250,11 +250,11 @@ def decode_audio(
 
     starts = [
         int(float(v) * 1000)
-        for v in re.findall(r"silence_start:\s*([\d.]+)", result.stderr)
+        for v in re.findall(r"silence_start:\s*(-?[\d.]+)", result.stderr)
     ]
     ends = [
         int(float(v) * 1000)
-        for v in re.findall(r"silence_end:\s*([\d.]+)", result.stderr)
+        for v in re.findall(r"silence_end:\s*(-?[\d.]+)", result.stderr)
     ]
     silences: list[dict] = []
     for index, start in enumerate(starts):
@@ -337,16 +337,32 @@ def iter_raw_frames(
         return
     ordered = sorted(selected.items())
 
-    command_prefix = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error"]
-    if start_ms is not None:
-        command_prefix += ["-ss", str(start_ms / 1000)]
-    if length_ms is not None:
-        command_prefix += ["-t", str(length_ms / 1000)]
-    command_prefix += ["-i", str(path), "-an"]
-
+    base_command = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error"]
+    margin_frames = max(1, round(fps))  # decode from ~1 s before each chunk
     for offset in range(0, len(ordered), _RAW_FRAME_CHUNK):
         chunk = ordered[offset:offset + _RAW_FRAME_CHUNK]
-        yield from _iter_raw_frame_chunk(command_prefix, chunk, out_w, out_h)
+        prefix = list(base_command)
+        if start_ms is not None:
+            prefix += ["-ss", str(start_ms / 1000)]
+            if length_ms is not None:
+                prefix += ["-t", str(length_ms / 1000)]
+            entries = chunk
+        else:
+            # Frame-aligned input seek keeps eq(n,...) indices exact while
+            # avoiding a full decode from 00:00 for every chunk.
+            chunk_start_frame = max(0, chunk[0][0] - margin_frames)
+            if chunk_start_frame > 0:
+                prefix += ["-ss", f"{chunk_start_frame / fps:.6f}"]
+            if length_ms is not None:
+                remaining_s = length_ms / 1000 - chunk_start_frame / fps
+                if remaining_s <= 0:
+                    continue
+                prefix += ["-t", f"{remaining_s:.6f}"]
+            entries = [
+                (n - chunk_start_frame, t_ms) for n, t_ms in chunk
+            ]
+        prefix += ["-i", str(path), "-an"]
+        yield from _iter_raw_frame_chunk(prefix, entries, out_w, out_h)
 
 
 def _iter_raw_frame_chunk(
