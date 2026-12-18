@@ -113,31 +113,43 @@ def perceive_window(
 
     warnings: list[str] = []
     now = datetime.now(timezone.utc).isoformat()
-    ran_text = False
     ran_sound = False
 
-    src, is_temp = get_ffmpeg_input(source)
-    try:
-        if "text" in selected:
-            items: list[tuple[Shot, int, int, int, list[int]]] = []
-            for shot, interval_id in shots:
-                a = max(start, shot.start_ms)
-                b = min(end, shot.end_ms)
-                if b <= a:
+    # Plan work from the store before resolving the source: a cached call
+    # must not download social URLs or launch any extractor.
+    items: list[tuple[Shot, int, int, int, list[int]]] = []
+    if "text" in selected:
+        for shot, interval_id in shots:
+            a = max(start, shot.start_ms)
+            b = min(end, shot.end_ms)
+            if b <= a:
+                continue
+            spans = store.coverage_spans("text", a, b, run_id=run)
+            gaps = [
+                (int(span["t_start_ms"]), int(span["t_end_ms"]))
+                for span in spans
+                if span["status"] == "skipped"
+            ]
+            for gap_a, gap_b in gaps:
+                if gap_b <= gap_a:
                     continue
-                spans = store.coverage_spans("text", a, b, run_id=run)
-                gaps = [
-                    (int(span["t_start_ms"]), int(span["t_end_ms"]))
-                    for span in spans
-                    if span["status"] == "skipped"
-                ]
-                for gap_a, gap_b in gaps:
-                    if gap_b <= gap_a:
-                        continue
-                    times = _gap_times(gap_a, gap_b, frames)
-                    if times:
-                        items.append((shot, interval_id, gap_a, gap_b, times))
+                times = _gap_times(gap_a, gap_b, frames)
+                if times:
+                    items.append((shot, interval_id, gap_a, gap_b, times))
+    sound_spans: list[tuple[int, int]] = []
+    if "sound" in selected and config.get("sound") is not True:
+        covered = _merge_spans([
+            (max(start, int(window["start_ms"])),
+             min(end, int(window["end_ms"])))
+            for window in perceived
+            if "sound" in (window.get("layers") or [])
+        ])
+        sound_spans = _subtract_spans([(start, end)], covered)
+    ran_text = bool(items)
 
+    if items or sound_spans:
+        src, is_temp = get_ffmpeg_input(source)
+        try:
             if items:
                 fps = probe_fps(src)
                 try:
@@ -199,16 +211,8 @@ def perceive_window(
                             "start_ms": gap_a, "end_ms": gap_b,
                             "layers": ["text"], "at": now,
                         })
-            ran_text = bool(items)
 
-        if "sound" in selected and config.get("sound") is not True:
-            covered = _merge_spans([
-                (max(start, int(window["start_ms"])),
-                 min(end, int(window["end_ms"])))
-                for window in perceived
-                if "sound" in (window.get("layers") or [])
-            ])
-            for a, b in _subtract_spans([(start, end)], covered):
+            for a, b in sound_spans:
                 workdir = tempfile.mkdtemp(prefix="svaf_perceive_")
                 try:
                     bundle = decode_audio(
@@ -255,11 +259,11 @@ def perceive_window(
                     "start_ms": a, "end_ms": b,
                     "layers": ["sound"], "at": now,
                 })
-    finally:
-        if is_temp:
-            parent = Path(src).parent
-            if parent.name.startswith("svaf_"):
-                shutil.rmtree(parent, ignore_errors=True)
+        finally:
+            if is_temp:
+                parent = Path(src).parent
+                if parent.name.startswith("svaf_"):
+                    shutil.rmtree(parent, ignore_errors=True)
 
     if perceived != original_perceived:
         config["perceived_windows"] = perceived

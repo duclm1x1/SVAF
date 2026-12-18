@@ -104,6 +104,45 @@ def test_perceive_fills_only_skipped_text_and_sound_then_short_circuits(
 
 
 @needs_ffmpeg
+def test_perceive_cached_call_does_not_resolve_source(tmp_path, monkeypatch):
+    store = _read_store(
+        tmp_path, monkeypatch,
+        srt_text="1\n00:00:00,000 --> 00:00:03,000\nXin chào\n",
+    )
+    monkeypatch.setattr(svaf_perceive, "ocr_shots", _fake_ocr([]))
+    monkeypatch.setattr(svaf_perceive, "probe_fps", lambda *_a, **_k: 25.0)
+    monkeypatch.setattr(
+        svaf_perceive, "decode_audio",
+        lambda *_a, **_k: AudioBundle("", "w.wav", [], 1),
+    )
+    monkeypatch.setattr(svaf_sound, "detect_sound_events", lambda *_a, **_k: [])
+    real_get = svaf_perceive.get_ffmpeg_input
+    calls = []
+
+    def tracking_get(source):
+        calls.append(source)
+        return real_get(source)
+
+    try:
+        monkeypatch.setattr(svaf_perceive, "get_ffmpeg_input", tracking_get)
+        first = perceive_window(store, "00:04", window_ms=1500)
+        assert first["cached"] is False
+        assert len(calls) == 1
+
+        monkeypatch.setattr(
+            svaf_perceive, "get_ffmpeg_input",
+            lambda *_a, **_k: (_ for _ in ()).throw(
+                AssertionError("source resolved on cached call")
+            ),
+        )
+        again = perceive_window(store, "00:04", window_ms=1500)
+        assert again["ran"] == {"text": False, "sound": False}
+        assert again["cached"] is True
+    finally:
+        store.close()
+
+
+@needs_ffmpeg
 def test_perceive_short_circuits_when_deep_covered(tmp_path, monkeypatch):
     store = _read_store(tmp_path, monkeypatch)
     try:
