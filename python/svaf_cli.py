@@ -369,6 +369,7 @@ def cmd_ingest_v2(args) -> int:
         asr_overlap_ms=args.asr_overlap_ms,
         vision_replay=args.vision_replay,
         sound=args.sound,
+        depth="deep" if args.deep else "read",
     )
     _emit(result, args.pretty)
     return 0
@@ -741,6 +742,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="agent-generated vision replay JSON")
     sp.add_argument("--sound", action="store_true",
                     help="PANNs AudioSet sound-event tracks (slow, optional)")
+    sp.add_argument("--deep", action="store_true",
+                    help="run eager OCR/sound/diarization layers (default: fast read skeleton)")
     sp.set_defaults(func=cmd_ingest_v2)
 
     sp = sub.add_parser("vision-manifest")

@@ -96,7 +96,7 @@ def test_lists_flat_tool_schemas():
     }
     assert set(by_name["svaf_ingest"].input_schema["properties"]) == {
         "input", "output_dir", "profile", "sound", "asr_mode",
-        "vision_replay",
+        "vision_replay", "depth",
     }
     for tool in tools:
         assert "params (" not in (tool.description or "")
@@ -258,4 +258,20 @@ def test_mcp_agent_vision_manifest_and_ingest(
     assert result["vision_provider"] == "agent-replay"
     assert result["vision_frames"] == 1
     assert (tmp_path / "svaf_test.svaf").exists()
+
+
+def test_mcp_instructions_describe_read_loop_and_ingest_depth():
+    text = svaf_mcp_server.mcp.instructions or ""
+    assert "svaf_read" in text and "svaf_look" in text
+    assert "svaf_perceive_window" in text
+    assert "depth" in text
+
+    async def scenario():
+        async with Client(svaf_mcp_server.mcp) as client:
+            return {t.name: t for t in (await client.list_tools()).tools}
+
+    tools = _run(scenario())
+    assert "depth" in tools["svaf_ingest"].input_schema["properties"]
+    assert "depth" in tools["svaf_ingest_async"].input_schema["properties"]
+    assert "svaf_perceive_window" in tools
 

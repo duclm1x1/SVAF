@@ -66,10 +66,14 @@ mcp = MCPServer(
     subscriptions=False,
     instructions=(
         "SVAF turns video into a cited v2 evidence index. Call `svaf_ingest` "
-        "to build an index, then `svaf_read` for a compact context block any "
-        "LLM can use. Use `svaf_query_video`, `svaf_answer`, `svaf_zoom_video` "
-        "and `svaf_verify_video` for focused follow-ups; `svaf_coverage` shows "
-        "what the index does not know."
+        "(default depth='read') to build a fast skeleton index, then "
+        "`svaf_read` for a compact context block. When the context lists "
+        "`not_run` layers, use `svaf_look` to view actual source frames "
+        "(multimodal) and `svaf_perceive_window` to extract OCR and sound for "
+        "a 10-30 s span; use `svaf_ingest(depth='deep')` only when a full "
+        "precomputed index is needed. Use `svaf_query_video`, `svaf_answer`, "
+        "`svaf_zoom_video`, `svaf_verify_video` and `svaf_coverage` for "
+        "follow-ups."
     ),
 )
 
@@ -199,6 +203,15 @@ async def svaf_ingest_async(
     asr_mode: Annotated[
         Literal["local", "api", "auto"], Field()
     ] = "local",
+    depth: Annotated[
+        Literal["read", "deep"],
+        Field(
+            description=(
+                "read builds the fast skeleton (default); deep runs eager "
+                "OCR/sound/diarization."
+            ),
+        ),
+    ] = "read",
 ) -> str:
     """Start a long ingest job in the background and return a job id."""
     job_id = uuid.uuid4().hex[:12]
@@ -218,6 +231,7 @@ async def svaf_ingest_async(
             "profile": profile,
             "sound": sound,
             "asr_mode": asr_mode,
+            "depth": depth,
         },
     )
     return json.dumps({"job_id": job_id, "status": "queued"})
@@ -279,11 +293,24 @@ async def svaf_ingest(
         Optional[str],
         Field(description="Optional agent vision replay JSON path."),
     ] = None,
+    depth: Annotated[
+        Literal["read", "deep"],
+        Field(
+            description=(
+                "read builds the fast skeleton (default); deep runs eager "
+                "OCR/sound/diarization."
+            ),
+        ),
+    ] = "read",
 ) -> str:
     """Ingest a video into the canonical v2 index (.svaf + v1 projection).
 
     This is the one ingest tool every client should call. It returns the v2
-    index path, the v1 projection path, counts and coverage.
+    index path, the v1 projection path, counts and coverage. The default
+    depth='read' builds a fast skeleton (shots, word ASR, subtitles, audio
+    activity); follow with `svaf_read` and, for layers listed as not run,
+    `svaf_look` or `svaf_perceive_window`. Use depth='deep' for eager
+    OCR/sound/diarization.
     """
     from svaf_ingest import ingest_v2
 
@@ -295,6 +322,7 @@ async def svaf_ingest(
         sound=sound,
         asr_mode=asr_mode,
         vision_replay=vision_replay,
+        depth=depth,
     )
     return json.dumps(result, ensure_ascii=False)
 
@@ -331,6 +359,8 @@ async def svaf_read(
 
     Use this as the default tool for chat models. It includes metadata,
     coverage, cited facts (when a question is given) or a timeline, and gaps.
+    A `not_run:` line names layers that were not computed and the tools
+    (`svaf_look`, `svaf_perceive_window`) for deeper looks.
     """
     from svaf_context import build_context
 
@@ -911,6 +941,7 @@ async def svaf_ingest_agent_vision(
             profile=profile,
             vision_replay=replay_path,
             asr_mode=asr_mode,
+            depth="deep",
         )
     finally:
         if replay is not None:

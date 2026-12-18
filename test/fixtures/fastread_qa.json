@@ -1,0 +1,61 @@
+{
+  "independent": false,
+  "note": "NON-INDEPENDENT: seeded from test/fixtures/vietnamese_qa.json (existing fixture questions, not authored independently of pipeline output) plus the demo read-loop transcript. Fresh human-authored Q/A with expected timestamps is required before claiming 80-90% accuracy.",
+  "source_fixture": "test/fixtures/vietnamese_qa.json",
+  "accuracy_tiers": ["speech_only", "speech_plus_look", "speech_plus_look_plus_perceive"],
+  "questions": [
+    {
+      "id": "vi-1",
+      "genre": "explainer",
+      "question": "Ba phần của Orion là gì?",
+      "expected": ["crew module", "service module"],
+      "expected_timestamps": null
+    },
+    {
+      "id": "vi-2",
+      "genre": "explainer",
+      "question": "Tên lửa nào đưa phi hành gia lên mặt trăng?",
+      "expected": ["rocket", "moon"],
+      "expected_timestamps": null
+    },
+    {
+      "id": "vi-3",
+      "genre": "game",
+      "question": "Có tiếng súng không?",
+      "expected": ["gunshot", "gunfire"],
+      "expected_timestamps": null
+    },
+    {
+      "id": "vi-4",
+      "genre": "game",
+      "question": "Ngân hàng nào bị cướp?",
+      "expected": ["lombank", "bank"],
+      "expected_timestamps": null
+    },
+    {
+      "id": "vi-5",
+      "genre": "briefing",
+      "question": "Có chuyện gì với nhiệt độ thủy lực?",
+      "expected": ["hydraulic", "temperature"],
+      "expected_timestamps": null
+    }
+  ],
+  "demo_loop": {
+    "video": "12-minute loop-built fixture from test/fixtures/svaf_test.mp4 (video-only; on-screen text SCENE ONE / SCENE TWO / SCENE THREE)",
+    "independent": false,
+    "tool_sequence": [
+      "svaf_cli.py ingest-v2 <fixture> --output-dir <dir>  (depth=read)",
+      "build_context (svaf_read) -> <video_content> with not_run: text(ocr), speaker",
+      "svaf_cli.py look <index> 00:04 --output-dir <dir>\\look",
+      "svaf_cli.py perceive <index> 00:04 --window-ms 3000",
+      "svaf_cli.py answer <index> 00:04"
+    ],
+    "returned_facts": [
+      {"layer": "text", "kind": "text_track", "t_start_ms": 1500, "t_end_ms": 2533, "text": "SCENE ONE"},
+      {"layer": "text", "kind": "text_track", "t_start_ms": 3750, "t_end_ms": 5283, "text": "SCENE TWO"},
+      {"layer": "text", "kind": "text_track", "t_start_ms": 6250, "t_end_ms": 6783, "text": "SCENE THREE"}
+    ],
+    "answer": "At 00:04 the active on-screen slide is SCENE TWO (00:03.750-00:05.283), preceded by SCENE ONE (00:01.500-00:02.533) and followed by SCENE THREE (00:06.250-00:06.783).",
+    "notes": "Sound perception warned 'no audio stream'; the fixture has no speech or audio. See docs/FAST-READ.md for the full walkthrough."
+  }
+}

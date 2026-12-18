@@ -36,7 +36,7 @@ def test_cli_ingest_v2_stdout_is_one_json_document(
 
     code = svaf_cli.main([
         "ingest-v2", str(sample_video), "--output-dir", str(tmp_path),
-        "--profile", "fast", "--skip-vision",
+        "--profile", "fast", "--skip-vision", "--deep",
     ])
     captured = capsys.readouterr()
 
@@ -89,10 +89,24 @@ def test_cli_vision_manifest_and_replay(
 
     code = svaf_cli.main([
         "ingest-v2", str(sample_video), "--output-dir", str(tmp_path),
-        "--profile", "fast", "--vision-replay", str(replay),
+        "--profile", "fast", "--vision-replay", str(replay), "--deep",
     ])
     result = json.loads(capsys.readouterr().out)
 
     assert code == 0
     assert result["vision_provider"] == "agent-replay"
     assert result["vision_frames"] == 1
+
+
+@needs_ffmpeg
+def test_cli_ingest_v2_defaults_to_read_depth(
+    tmp_path, monkeypatch, capsys, sample_video
+):
+    monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
+    code = svaf_cli.main([
+        "ingest-v2", str(sample_video), "--output-dir", str(tmp_path),
+        "--skip-vision",
+    ])
+    result = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert result["depth"] == "read"
