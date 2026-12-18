@@ -12,7 +12,6 @@ import os
 import re
 import subprocess
 import tempfile
-from dataclasses import dataclass
 from pathlib import Path
 
 from svaf_asr import (  # re-exported for the ingest API and tests
@@ -22,12 +21,7 @@ from svaf_asr import (  # re-exported for the ingest API and tests
     plan_asr_chunks,
     transcribe_words,
 )
-
-
-@dataclass(frozen=True)
-class Shot:
-    start_ms: int
-    end_ms: int
+from svaf_scan import Shot  # noqa: F401  re-exported for callers and tests
 
 
 # ── Shots ───────────────────────────────────────────────────────────────────
