@@ -1,3 +1,4 @@
+import io
 import shutil
 import subprocess
 import wave
@@ -123,3 +124,33 @@ def test_iter_raw_frames_unknown_fps_raises(sample_video, monkeypatch):
     monkeypatch.setattr(svaf_scan, "probe_fps", lambda *_a, **_k: 0.0)
     with pytest.raises(ExtractorUnavailable):
         next(iter_raw_frames(sample_video, [0]))
+
+
+def test_iter_raw_frames_failure_reports_stderr_without_pipe(monkeypatch):
+    captured = {}
+
+    class FakeProc:
+        def __init__(self, command, stdout=None, stderr=None, **kwargs):
+            captured["stderr"] = stderr
+            self.stdout = io.BytesIO(b"")
+            self.stderr = None
+            self.returncode = 1
+            if hasattr(stderr, "write"):
+                stderr.write(b"Error opening input: Invalid data found\n")
+                stderr.flush()
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+        def kill(self):
+            self.returncode = -9
+
+    monkeypatch.setattr(svaf_scan.subprocess, "Popen", FakeProc)
+    with pytest.raises(ExtractorUnavailable, match="Invalid data found"):
+        list(iter_raw_frames(
+            "broken.mp4", [0], fps=25.0, width=160, height=90
+        ))
+    assert captured["stderr"] is not subprocess.PIPE

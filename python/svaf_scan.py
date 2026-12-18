@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -346,9 +347,20 @@ def iter_raw_frames(
         "pipe:1",
     ]
 
-    proc = subprocess.Popen(
-        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
+    # Stderr goes to a temp file rather than an unread PIPE: a chatty ffmpeg
+    # (decoder errors on damaged media) would otherwise block on a full pipe
+    # while the generator blocks reading stdout. The file also lets us report
+    # the ffmpeg diagnostics when no frame arrives.
+    stderr_file = tempfile.TemporaryFile()
+    try:
+        proc = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=stderr_file
+        )
+    except Exception:
+        stderr_file.close()
+        raise
+    yielded = 0
+    stderr_tail = ""
     try:
         frame_bytes = out_w * out_h * 3
         for _n, t_ms in ordered:
@@ -358,6 +370,7 @@ def iter_raw_frames(
             yield t_ms, np.frombuffer(buf, dtype=np.uint8).reshape(
                 out_h, out_w, 3
             ).copy()
+            yielded += 1
     finally:
         if proc.stdout is not None:
             try:
@@ -370,8 +383,15 @@ def iter_raw_frames(
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             pass
-        if proc.stderr is not None:
-            try:
-                proc.stderr.close()
-            except OSError:
-                pass
+        try:
+            stderr_file.seek(0)
+            stderr_tail = stderr_file.read().decode(
+                "utf-8", errors="replace"
+            ).strip()[-1000:]
+        finally:
+            stderr_file.close()
+    if yielded == 0 and proc.returncode:
+        detail = f"ffmpeg raw frame extraction failed (ffmpeg {proc.returncode})"
+        if stderr_tail:
+            detail += f": {stderr_tail}"
+        raise ExtractorUnavailable(detail)
