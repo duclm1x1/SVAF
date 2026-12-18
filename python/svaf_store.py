@@ -476,6 +476,25 @@ class SVAFStore:
             if cur.rowcount != 1:
                 raise StoreError(f"unknown run: {run_id}")
 
+    def get_run_config(self, run_id: int | None = None) -> dict:
+        resolved = self._resolve_run_id(run_id)
+        if resolved is None:
+            return {}
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT config_json FROM runs WHERE id = ?", (resolved,)
+            ).fetchone()
+        return json.loads(row["config_json"]) if row else {}
+
+    def update_run_config(self, run_id: int, config: dict) -> None:
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE runs SET config_json = ? WHERE id = ?",
+                (json.dumps(config, ensure_ascii=False), run_id),
+            )
+            if cur.rowcount != 1:
+                raise StoreError(f"unknown run: {run_id}")
+
     # ── Intervals ───────────────────────────────────────────────────────────
 
     def add_interval(
@@ -867,6 +886,93 @@ class SVAFStore:
                 rows,
             )
 
+    def replace_coverage_spans(
+        self,
+        *,
+        run_id: int,
+        layer: str,
+        t_start_ms: int,
+        t_end_ms: int,
+        segments: list[dict],
+        only_statuses: tuple[str, ...] = ("skipped",),
+    ) -> None:
+        if layer not in LAYERS:
+            raise StoreError(f"invalid coverage layer: {layer}")
+        if t_start_ms < 0 or t_end_ms <= t_start_ms:
+            raise StoreError(f"invalid replace window: [{t_start_ms}, {t_end_ms})")
+        duration = self.media.get("duration_ms")
+        if duration is not None and t_end_ms > int(duration):
+            raise StoreError(f"replace window exceeds media duration: {t_end_ms}")
+        new_rows = []
+        for segment in segments:
+            seg_layer = segment.get("layer", layer)
+            seg_start = int(segment["t_start_ms"])
+            seg_end = int(segment["t_end_ms"])
+            if seg_start < t_start_ms or seg_end > t_end_ms:
+                raise StoreError(
+                    f"segment [{seg_start}, {seg_end}) outside replace window"
+                )
+            sampled_ms = int(segment.get("sampled_ms") or 0)
+            self._validate_coverage(
+                layer=seg_layer, status=segment["status"], t_start_ms=seg_start,
+                t_end_ms=seg_end, sampled_ms=sampled_ms,
+                confidence=segment.get("confidence"),
+                confidence_kind=segment.get("confidence_kind"),
+            )
+            new_rows.append((
+                self.media_id, run_id, seg_layer, seg_start, seg_end,
+                segment["status"], segment.get("reason"), segment.get("extractor"),
+                sampled_ms, int(segment.get("observations_n") or 0),
+                segment.get("confidence"), segment.get("confidence_kind"),
+            ))
+        with self._lock, self._conn:
+            run = self._conn.execute(
+                "SELECT 1 FROM runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            if run is None:
+                raise StoreError(f"unknown run: {run_id}")
+            statuses = tuple(only_statuses)
+            placeholders = ",".join("?" * len(statuses))
+            overlapping = self._conn.execute(
+                f"""
+                SELECT * FROM coverage_segments
+                WHERE media_id = ? AND run_id = ? AND layer = ?
+                  AND t_end_ms > ? AND t_start_ms < ?
+                  AND status IN ({placeholders})
+                """,
+                (self.media_id, run_id, layer, t_start_ms, t_end_ms, *statuses),
+            ).fetchall()
+            remainder_rows = []
+            for row in overlapping:
+                self._conn.execute(
+                    "DELETE FROM coverage_segments WHERE id = ?", (row["id"],)
+                )
+                start, end = int(row["t_start_ms"]), int(row["t_end_ms"])
+                old_sampled = int(row["sampled_ms"] or 0)
+                for r_start, r_end in (
+                    (start, min(end, t_start_ms)),
+                    (max(start, t_end_ms), end),
+                ):
+                    if r_end <= r_start:
+                        continue
+                    remainder_rows.append((
+                        self.media_id, run_id, layer, r_start, r_end,
+                        row["status"], row["reason"], row["extractor"],
+                        min(old_sampled, r_end - r_start),
+                        int(row["observations_n"] or 0),
+                        row["confidence"], row["confidence_kind"],
+                    ))
+            self._conn.executemany(
+                """
+                INSERT INTO coverage_segments
+                  (media_id, run_id, layer, t_start_ms, t_end_ms, status,
+                   reason, extractor, sampled_ms, observations_n, confidence,
+                   confidence_kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                remainder_rows + new_rows,
+            )
+
     def _resolve_run_id(self, run_id: int | None = None) -> int | None:
         with self._lock:
             if run_id is not None:
@@ -978,6 +1084,17 @@ class SVAFStore:
                 "run_id": row["run_id"],
             })
         return spans
+
+    def coverage_spans(
+        self,
+        layer: str,
+        start_ms: int | None = None,
+        end_ms: int | None = None,
+        run_id: int | None = None,
+    ) -> list[dict]:
+        if layer not in LAYERS:
+            raise StoreError(f"invalid coverage layer: {layer}")
+        return self._coverage_spans(layer, start_ms, end_ms, run_id=run_id)
 
     @staticmethod
     def _merge_spans(spans: list[dict]) -> list[dict]:
@@ -1577,6 +1694,12 @@ class SVAFStore:
             item["evidence"] = json.loads(item.pop("evidence_json") or "[]")
             result.append(item)
         return result
+
+    def clear_zoom_cache(self) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM zoom_cache WHERE media_id = ?", (self.media_id,)
+            )
 
     def clear_graph(self, run_id: int) -> None:
         with self._lock, self._conn:
