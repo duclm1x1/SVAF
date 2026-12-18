@@ -6,8 +6,9 @@ import pytest
 
 from gen_synthetic import generate
 import svaf_ingest
-from svaf_extract import ExtractorUnavailable
+from svaf_extract import ExtractorUnavailable, OcrTaskResult
 from svaf_reader import SVAFReader
+from svaf_scan import AudioBundle
 from svaf_store import SVAFStore
 
 needs_ffmpeg = pytest.mark.skipif(
@@ -36,12 +37,18 @@ def _ocr(_path, shot, frames=1):
     }]
 
 
-def _silence_events(*_a, **_k):
+def _ocr_shots(_path, tasks, **_kwargs):
     return [
-        {"kind": "audio_activity", "t_start_ms": 0, "t_end_ms": 3000},
-        {"kind": "silence", "t_start_ms": 3000, "t_end_ms": 6000},
-        {"kind": "audio_activity", "t_start_ms": 6000, "t_end_ms": 9000},
+        OcrTaskResult(_ocr(None, shot, frames)) for shot, frames in tasks
     ]
+
+
+def _ocr_shots_empty(_path, tasks, **_kwargs):
+    return [OcrTaskResult([]) for _shot, _frames in tasks]
+
+
+def _audio_bundle(silences=None):
+    return AudioBundle("", "", list(silences or []), 0)
 
 
 @needs_ffmpeg
@@ -50,10 +57,10 @@ def test_fast_ingest_writes_store_and_v1_projection(
 ):
     generate(tmp_path, duration_ms=9000)
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [_word()])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
 
     result = svaf_ingest.ingest_v2(
-        str(tmp_path / "synthetic.mp4"), tmp_path, profile="fast"
+        str(tmp_path / "synthetic.mp4"), tmp_path, profile="fast", depth="deep"
     )
 
     assert result["status"] == "success"
@@ -78,7 +85,6 @@ def test_no_audio_stream_is_skipped_not_fabricated(
     tmp_path, monkeypatch, sample_video
 ):
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [_word()])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
 
     result = svaf_ingest.ingest_v2(str(sample_video), tmp_path, profile="balanced")
 
@@ -97,7 +103,6 @@ def test_asr_unavailable_marks_speech_skipped(tmp_path, monkeypatch, sample_vide
         raise ExtractorUnavailable("asr unavailable")
 
     monkeypatch.setattr(svaf_ingest, "transcribe_words", unavailable)
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
 
     result = svaf_ingest.ingest_v2(
         str(tmp_path / "synthetic.mp4"), tmp_path, profile="fast"
@@ -112,11 +117,17 @@ def test_asr_unavailable_marks_speech_skipped(tmp_path, monkeypatch, sample_vide
 def test_balanced_profile_records_audio_events(tmp_path, monkeypatch):
     generate(tmp_path, duration_ms=9000)
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [_word()])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
-    monkeypatch.setattr(svaf_ingest, "detect_audio_events", _silence_events)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
+    monkeypatch.setattr(
+        svaf_ingest, "decode_audio",
+        lambda *_a, **_k: _audio_bundle(
+            [{"kind": "silence", "t_start_ms": 3000, "t_end_ms": 6000}]
+        ),
+    )
 
     result = svaf_ingest.ingest_v2(
-        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="balanced"
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="balanced",
+        depth="deep",
     )
 
     assert result["coverage"]["audio"]["ratio"] == 1.0
@@ -131,18 +142,17 @@ def test_balanced_profile_records_audio_events(tmp_path, monkeypatch):
 def test_audio_event_crossing_a_cut_is_not_truncated(tmp_path, monkeypatch):
     generate(tmp_path, duration_ms=9000)
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
     monkeypatch.setattr(
-        svaf_ingest, "detect_audio_events",
-        lambda *_a, **_k: [
-            {"kind": "silence", "t_start_ms": 1000, "t_end_ms": 4000},
-            {"kind": "audio_activity", "t_start_ms": 0, "t_end_ms": 1000},
-            {"kind": "audio_activity", "t_start_ms": 4000, "t_end_ms": 9000},
-        ],
+        svaf_ingest, "decode_audio",
+        lambda *_a, **_k: _audio_bundle(
+            [{"kind": "silence", "t_start_ms": 1000, "t_end_ms": 4000}]
+        ),
     )
 
     result = svaf_ingest.ingest_v2(
-        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="balanced"
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="balanced",
+        depth="deep",
     )
 
     with SVAFStore.open(result["svaf_path"]) as store:
@@ -160,8 +170,13 @@ def test_audio_event_crossing_a_cut_is_not_truncated(tmp_path, monkeypatch):
 def test_max_profile_assigns_speaker(tmp_path, monkeypatch):
     generate(tmp_path, duration_ms=9000)
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [_word()])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
-    monkeypatch.setattr(svaf_ingest, "detect_audio_events", _silence_events)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
+    monkeypatch.setattr(
+        svaf_ingest, "decode_audio",
+        lambda *_a, **_k: _audio_bundle(
+            [{"kind": "silence", "t_start_ms": 3000, "t_end_ms": 6000}]
+        ),
+    )
     from svaf_diarize import DiarizationResult
 
     monkeypatch.setattr(
@@ -175,7 +190,8 @@ def test_max_profile_assigns_speaker(tmp_path, monkeypatch):
     )
 
     result = svaf_ingest.ingest_v2(
-        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="max"
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="max",
+        depth="deep",
     )
 
     with SVAFStore.open(result["svaf_path"]) as store:
@@ -205,7 +221,7 @@ def test_subtitles_take_priority_over_ocr(tmp_path, monkeypatch):
         raise AssertionError("OCR must not run for subtitle-covered shots")
 
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", must_not_run)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", must_not_run)
 
     result = svaf_ingest.ingest_v2(
         str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="fast"
@@ -232,18 +248,21 @@ def test_subtitles_take_priority_over_ocr(tmp_path, monkeypatch):
 def test_ocr_failure_keeps_earlier_shots_and_marks_the_rest(
     tmp_path, monkeypatch, sample_video
 ):
-    calls = {"n": 0}
-
-    def flaky(*_a, **_k):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return _ocr(*_a, **_k)
-        raise ExtractorUnavailable("OCR engine crashed")
+    def flaky(_path, tasks, **_k):
+        results = []
+        for index, (shot, frames) in enumerate(tasks):
+            if index == 0:
+                results.append(OcrTaskResult(_ocr(None, shot, frames)))
+            else:
+                results.append(OcrTaskResult([], "OCR engine crashed"))
+        return results
 
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", flaky)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", flaky)
 
-    result = svaf_ingest.ingest_v2(str(sample_video), tmp_path, profile="fast")
+    result = svaf_ingest.ingest_v2(
+        str(sample_video), tmp_path, profile="fast", depth="deep"
+    )
 
     text = result["coverage"]["text"]
     assert text["error_ms"] > 0
@@ -260,14 +279,15 @@ def test_ocr_failure_preserves_subtitle_cues(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    def crash(*_a, **_k):
-        raise ExtractorUnavailable("OCR engine crashed")
+    def crash(_path, tasks, **_k):
+        return [OcrTaskResult([], "OCR engine crashed") for _ in tasks]
 
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", crash)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", crash)
 
     result = svaf_ingest.ingest_v2(
-        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="fast"
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="fast",
+        depth="deep",
     )
 
     assert result["subtitles"] == 1
@@ -285,10 +305,12 @@ def test_failure_removes_the_partial_index(tmp_path, monkeypatch, sample_video):
         raise RuntimeError("extractor bug, not an availability issue")
 
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", crash)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", crash)
 
     with pytest.raises(RuntimeError, match="extractor bug"):
-        svaf_ingest.ingest_v2(str(sample_video), tmp_path, profile="fast")
+        svaf_ingest.ingest_v2(
+            str(sample_video), tmp_path, profile="fast", depth="deep"
+        )
 
     assert list(tmp_path.glob("*.svaf")) == []
     assert list(tmp_path.glob("*.svaf.json")) == []
@@ -299,7 +321,6 @@ def test_failure_removes_the_partial_index(tmp_path, monkeypatch, sample_video):
 @needs_ffmpeg
 def test_repeated_ingest_never_overwrites_or_stops(tmp_path, monkeypatch, sample_video):
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
     existing = tmp_path / "svaf_test.svaf.json"
     existing.write_text('{"source": {"input": "kept"}}', encoding="utf-8")
 
@@ -344,10 +365,12 @@ def test_vision_requires_explicit_opt_in(tmp_path, monkeypatch, sample_video):
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "present-but-unused")
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
     monkeypatch.setattr(svaf_pipeline, "run_vision_layer", must_not_run)
 
-    result = svaf_ingest.ingest_v2(str(sample_video), tmp_path, profile="balanced")
+    result = svaf_ingest.ingest_v2(
+        str(sample_video), tmp_path, profile="balanced", depth="deep"
+    )
 
     assert result["coverage"]["visual"]["ratio"] is None
 
@@ -360,11 +383,11 @@ def test_vision_fast_profile_never_calls(tmp_path, monkeypatch, sample_video):
         raise AssertionError("fast profile has no vision layer")
 
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
     monkeypatch.setattr(svaf_pipeline, "run_vision_layer", must_not_run)
 
     result = svaf_ingest.ingest_v2(
-        str(sample_video), tmp_path, profile="fast", vision=True
+        str(sample_video), tmp_path, profile="fast", vision=True, depth="deep"
     )
 
     assert result["coverage"]["visual"]["ratio"] is None
@@ -376,13 +399,13 @@ def test_vision_cap_marks_unlooked_shots_missing(tmp_path, monkeypatch):
 
     generate(tmp_path, duration_ms=9000)
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
     monkeypatch.setattr(svaf_pipeline, "run_vision_layer", _vision_stub())
 
     result = svaf_ingest.ingest_v2(
         str(tmp_path / "synthetic.mp4"), tmp_path / "out",
         profile="balanced", vision=True, vision_max_frames=1,
-        vision_api_key="test-key",
+        vision_api_key="test-key", depth="deep",
     )
 
     visual = result["coverage"]["visual"]
@@ -398,7 +421,7 @@ def test_vision_provider_failure_is_error_not_empty(tmp_path, monkeypatch):
 
     generate(tmp_path, duration_ms=9000)
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
     monkeypatch.setattr(
         svaf_pipeline, "run_vision_layer",
         _vision_stub(descriptions=["", "", ""]),
@@ -406,7 +429,7 @@ def test_vision_provider_failure_is_error_not_empty(tmp_path, monkeypatch):
 
     result = svaf_ingest.ingest_v2(
         str(tmp_path / "synthetic.mp4"), tmp_path / "out",
-        profile="balanced", vision=True, vision_api_key="test-key",
+        profile="balanced", vision=True, vision_api_key="test-key", depth="deep",
     )
 
     assert result["coverage"]["visual"]["error_ms"] == 9000
@@ -419,10 +442,11 @@ def test_vision_provider_failure_is_error_not_empty(tmp_path, monkeypatch):
 def test_ocr_sampling_that_finds_nothing_is_partial(tmp_path, monkeypatch):
     generate(tmp_path, duration_ms=9000)
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", lambda *_a, **_k: [])
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots_empty)
 
     result = svaf_ingest.ingest_v2(
-        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="fast"
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="fast",
+        depth="deep",
     )
 
     text = result["coverage"]["text"]
@@ -439,11 +463,12 @@ def test_audio_detector_failure_is_error_not_skipped(tmp_path, monkeypatch):
         raise ExtractorUnavailable("silencedetect crashed")
 
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
-    monkeypatch.setattr(svaf_ingest, "detect_audio_events", crash)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
+    monkeypatch.setattr(svaf_ingest, "decode_audio", crash)
 
     result = svaf_ingest.ingest_v2(
-        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="balanced"
+        str(tmp_path / "synthetic.mp4"), tmp_path / "out", profile="balanced",
+        depth="deep",
     )
 
     audio = result["coverage"]["audio"]
@@ -458,8 +483,13 @@ def test_audio_detector_failure_is_error_not_skipped(tmp_path, monkeypatch):
 def test_sound_flag_records_sound_events(tmp_path, monkeypatch):
     generate(tmp_path, duration_ms=9000)
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
-    monkeypatch.setattr(svaf_ingest, "ocr_shot", _ocr)
-    monkeypatch.setattr(svaf_ingest, "detect_audio_events", _silence_events)
+    monkeypatch.setattr(svaf_ingest, "ocr_shots", _ocr_shots)
+    monkeypatch.setattr(
+        svaf_ingest, "decode_audio",
+        lambda *_a, **_k: _audio_bundle(
+            [{"kind": "silence", "t_start_ms": 3000, "t_end_ms": 6000}]
+        ),
+    )
     import svaf_sound
 
     monkeypatch.setattr(
@@ -472,7 +502,7 @@ def test_sound_flag_records_sound_events(tmp_path, monkeypatch):
 
     result = svaf_ingest.ingest_v2(
         str(tmp_path / "synthetic.mp4"), tmp_path / "out",
-        profile="balanced", sound=True,
+        profile="balanced", sound=True, depth="deep",
     )
 
     with SVAFStore.open(result["svaf_path"]) as store:

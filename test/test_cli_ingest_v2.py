@@ -5,6 +5,7 @@ import pytest
 
 import svaf_cli
 import svaf_ingest
+from svaf_extract import OcrTaskResult
 
 needs_ffmpeg = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
@@ -24,11 +25,13 @@ def test_cli_ingest_v2_stdout_is_one_json_document(
         }],
     )
     monkeypatch.setattr(
-        svaf_ingest, "ocr_shot",
-        lambda _path, shot, frames=1: [{
-            "t_ms": shot.start_ms + 100, "text": "SCENE", "confidence": 0.9,
-            "engine": "fake", "bbox": None,
-        }],
+        svaf_ingest, "ocr_shots",
+        lambda _path, tasks, **_k: [
+            OcrTaskResult([{
+                "t_ms": shot.start_ms + 100, "text": "SCENE", "confidence": 0.9,
+                "engine": "fake", "bbox": None,
+            }]) for shot, _frames in tasks
+        ],
     )
 
     code = svaf_cli.main([
@@ -52,11 +55,13 @@ def test_cli_vision_manifest_and_replay(
 ):
     monkeypatch.setattr(svaf_ingest, "transcribe_words", lambda *_a, **_k: [])
     monkeypatch.setattr(
-        svaf_ingest, "ocr_shot",
-        lambda _path, shot, frames=1: [{
-            "t_ms": shot.start_ms + 100, "text": "OCR", "confidence": 0.9,
-            "engine": "fake", "bbox": None,
-        }],
+        svaf_ingest, "ocr_shots",
+        lambda _path, tasks, **_k: [
+            OcrTaskResult([{
+                "t_ms": shot.start_ms + 100, "text": "OCR", "confidence": 0.9,
+                "engine": "fake", "bbox": None,
+            }]) for shot, _frames in tasks
+        ],
     )
 
     code = svaf_cli.main([

@@ -21,7 +21,8 @@ needs_real = pytest.mark.skipif(
 @needs_real
 def test_real_video_20_question_benchmark(tmp_path):
     result = ingest_v2(
-        str(CLIP), tmp_path / "out", profile="max", skip_vision=True
+        str(CLIP), tmp_path / "out", profile="max", skip_vision=True,
+        depth="deep",
     )
     store = SVAFStore.open(result["svaf_path"])
     try:
