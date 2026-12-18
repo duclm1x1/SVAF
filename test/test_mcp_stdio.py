@@ -46,7 +46,7 @@ def test_stdio_server_lists_and_ingests(tmp_path, sample_video):
 
     tools, doc, summary = asyncio.run(scenario())
 
-    assert len(tools.tools) == 23
+    assert len(tools.tools) == 24
     assert doc["status"] == "success"
     assert doc["scenes"] == 5
     assert "Duration: 00:00:09" in summary
