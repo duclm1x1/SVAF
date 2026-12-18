@@ -1037,6 +1037,38 @@ async def svaf_zoom_video(
 
 
 @mcp.tool(
+    name="svaf_perceive_window",
+    annotations=ToolAnnotations(
+        title="Perceive SVAF Window",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_perceive_window(
+    svaf_path: Annotated[str, Field(min_length=1)],
+    at: Annotated[str, Field(description="Timestamp: 12:35 or milliseconds.")],
+    window_ms: Annotated[int, Field(ge=0, le=30_000)] = 5000,
+    layers: Annotated[
+        Optional[str],
+        Field(description="Comma-separated layers: text,sound."),
+    ] = None,
+    frames: Annotated[int, Field(ge=1, le=5)] = 2,
+) -> str:
+    """Fill not-run OCR/sound layers for a window (≤60 s) around a timestamp. Call after svaf_read when not_run lists text or sound; returns observations and coverage. Repeat calls on an already covered window are cached no-ops."""
+    from svaf_perceive import perceive_window
+
+    with _open_store(svaf_path) as store:
+        result = perceive_window(
+            store, at, window_ms=window_ms,
+            layers=layers.split(",") if layers else None,
+            frames=frames,
+        )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
     name="svaf_verify_video",
     annotations=ToolAnnotations(
         title="Verify SVAF Claims",

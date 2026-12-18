@@ -20,6 +20,7 @@ Usage:
   python svaf_cli.py graph-enrich-manifest <index.svaf>
   python svaf_cli.py query <index.svaf> "what ships?" [--at 12:35]
   python svaf_cli.py zoom <index.svaf> 12:35 [--layers speech,text]
+  python svaf_cli.py perceive <index.svaf> 12:35 [--window-ms 5000] [--layers text,sound] [--frames 2]
   python svaf_cli.py verify <index.svaf> 12:35
   python svaf_cli.py chapters <index.svaf>
   python svaf_cli.py clip <index.svaf> 12:35 12:45 --output clip.mp4
@@ -415,6 +416,23 @@ def cmd_look(args) -> int:
     return 0
 
 
+def cmd_perceive(args) -> int:
+    from svaf_perceive import perceive_window
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.open(args.index)
+    try:
+        result = perceive_window(
+            store, args.at, window_ms=args.window_ms,
+            layers=[s.strip() for s in args.layers.split(",") if s.strip()],
+            frames=args.frames, run_id=args.run_id,
+        )
+    finally:
+        store.close()
+    _emit(result, args.pretty)
+    return 0
+
+
 def cmd_web(args) -> int:
     from svaf_web import run
 
@@ -792,6 +810,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--output-dir", default=None)
     sp.add_argument("--question", default=None)
     sp.set_defaults(func=cmd_look)
+
+    sp = sub.add_parser("perceive")
+    sp.add_argument("index")
+    sp.add_argument("at", help="timestamp: 12:35, 00:12:35.250, or milliseconds")
+    sp.add_argument("--window-ms", type=int, default=5000)
+    sp.add_argument("--layers", default="text,sound")
+    sp.add_argument("--frames", type=int, default=2)
+    sp.add_argument("--run-id", type=int, default=None)
+    sp.set_defaults(func=cmd_perceive)
 
     sp = sub.add_parser("web")
     sp.add_argument("index")

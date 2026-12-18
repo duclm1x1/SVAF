@@ -52,6 +52,7 @@ def test_lists_flat_tool_schemas():
         "svaf_apply_vision",
         "svaf_query_video",
         "svaf_zoom_video",
+        "svaf_perceive_window",
         "svaf_verify_video",
         "svaf_clip_video",
     }
@@ -90,8 +91,54 @@ def test_lists_flat_tool_schemas():
     assert set(by_name["svaf_clip_video"].input_schema["properties"]) == {
         "svaf_path", "start", "end", "output",
     }
+    assert set(by_name["svaf_perceive_window"].input_schema["properties"]) == {
+        "svaf_path", "at", "window_ms", "layers", "frames",
+    }
+    assert set(by_name["svaf_ingest"].input_schema["properties"]) == {
+        "input", "output_dir", "profile", "sound", "asr_mode",
+        "vision_replay",
+    }
     for tool in tools:
         assert "params (" not in (tool.description or "")
+
+
+def test_mcp_perceive_window_cached_short_circuit(tmp_path):
+    from svaf_store import SVAFStore
+
+    store = SVAFStore.create(
+        tmp_path / "p.svaf", source_path="p.mp4", duration_ms=9000
+    )
+    try:
+        run = store.create_run(
+            profile="deep",
+            config={"depth": "deep", "sound": True, "perceived_windows": []},
+        )
+        store.add_interval(0, 9000, run_id=run, kind="shot")
+        for layer in ("text", "audio"):
+            store.add_coverage_segment(
+                run_id=run, layer=layer, t_start_ms=0, t_end_ms=9000,
+                status="complete",
+            )
+        store.finish_run(run, "ready")
+    finally:
+        store.close()
+
+    async def scenario():
+        async with Client(svaf_mcp_server.mcp) as client:
+            result = await client.call_tool(
+                "svaf_perceive_window",
+                {
+                    "svaf_path": str(tmp_path / "p.svaf"),
+                    "at": "00:03",
+                    "window_ms": 2000,
+                },
+            )
+            return json.loads(_text(result))
+
+    doc = _run(scenario())
+    assert doc["status"] == "success"
+    assert doc["ran"] == {"text": False, "sound": False}
+    assert doc["cached"] is True
 
 
 @needs_ffmpeg
