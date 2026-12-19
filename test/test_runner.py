@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -527,6 +528,218 @@ def test_answer_retries_once_on_invalid_json(tmp_path, sample_video):
     assert result["answer"] == "Recovered after retry."
     assert result["claims"]
     assert any("invalid model output" in w.lower() for w in result["warnings"])
+
+
+@needs_ffmpeg
+def test_owner_lease_heartbeat_keeps_ownership_during_slow_model(
+    tmp_path, sample_video
+):
+    opened = svaf_protocol.open_source(
+        str(sample_video), output_dir=tmp_path / "out"
+    )
+    job = svaf_scout.start_job(opened["index"], mode="runner")
+    state = {"calls": 0}
+
+    def respond(messages, model, call_no):
+        state["calls"] += 1
+        assert model == "scout-m"
+        time.sleep(0.8)
+        return json.dumps({
+            "action": "finish",
+            "status": "partial",
+            "summary": {"reason": "slow_finish"},
+        })
+
+    client = ScriptedClient(respond)
+    started = time.monotonic()
+    result = svaf_runner.run_scout_job(
+        opened["index"],
+        job["job_id"],
+        model_config=_cfg(),
+        client=client,
+        owner_ttl_ms=300,
+    )
+    elapsed = time.monotonic() - started
+
+    assert elapsed >= 0.75
+    assert state["calls"] == 1
+    assert result["status"] == "partial"
+    assert result["progress"]["partial"] == 1
+    assert not any(
+        "lease lost" in warning.lower() or "renewal failed" in warning.lower()
+        for warning in result["warnings"]
+    ), result["warnings"]
+
+    store = svaf_store.SVAFStore.open(Path(opened["index"]))
+    try:
+        fresh = store.scout_get_job(job["job_id"])
+        assert fresh["finished_at"] is not None
+        assert fresh["status"] == "partial"
+        assert fresh["owner_id"] is None
+        assert fresh["segments"][0]["status"] == "partial"
+    finally:
+        store.close()
+
+
+@needs_ffmpeg
+def test_owner_lease_lost_skips_finalization(tmp_path, sample_video, monkeypatch):
+    opened = svaf_protocol.open_source(
+        str(sample_video), output_dir=tmp_path / "out"
+    )
+    job = svaf_scout.start_job(opened["index"], mode="runner")
+    fail_renew = {"on": False}
+    update_calls = []
+
+    original_claim = svaf_store.SVAFStore.scout_claim_segment
+    original_renew = svaf_store.SVAFStore.scout_renew_owner
+    original_update = svaf_store.SVAFStore.scout_update_job
+
+    def claim_wrapper(self, job_id, **kwargs):
+        claim = original_claim(self, job_id, **kwargs)
+        if claim is not None:
+            fail_renew["on"] = True
+        return claim
+
+    def renew_wrapper(self, job_id, owner_id, ttl_ms=60_000):
+        if fail_renew["on"]:
+            return False
+        return original_renew(self, job_id, owner_id, ttl_ms=ttl_ms)
+
+    def update_wrapper(self, job_id, **kwargs):
+        update_calls.append({"job_id": job_id, **kwargs})
+        return original_update(self, job_id, **kwargs)
+
+    monkeypatch.setattr(
+        svaf_store.SVAFStore, "scout_claim_segment", claim_wrapper
+    )
+    monkeypatch.setattr(
+        svaf_store.SVAFStore, "scout_renew_owner", renew_wrapper
+    )
+    monkeypatch.setattr(
+        svaf_store.SVAFStore, "scout_update_job", update_wrapper
+    )
+
+    client = ScriptedClient(
+        lambda *_: json.dumps({"action": "finish", "status": "partial"})
+    )
+    result = svaf_runner.run_scout_job(
+        opened["index"],
+        job["job_id"],
+        model_config=_cfg(),
+        client=client,
+        owner_ttl_ms=60_000,
+    )
+
+    assert any("lease" in warning.lower() for warning in result["warnings"])
+    assert not any(call.get("finished") for call in update_calls), update_calls
+    assert result["status"] != "done"
+    store = svaf_store.SVAFStore.open(Path(opened["index"]))
+    try:
+        fresh = store.scout_get_job(job["job_id"])
+        assert fresh["finished_at"] is None
+        assert fresh["status"] in ("queued", "running")
+        assert fresh["status"] != "partial"
+        assert fresh["segments"][0]["status"] != "partial"
+    finally:
+        store.close()
+
+
+@needs_ffmpeg
+def test_run_scout_job_requires_config_before_work(tmp_path, sample_video):
+    opened = svaf_protocol.open_source(
+        str(sample_video), output_dir=tmp_path / "out"
+    )
+    job = svaf_scout.start_job(opened["index"], mode="runner")
+
+    # no explicit config, no env config
+    with pytest.raises(svaf_runner.RunnerConfigError):
+        svaf_runner.run_scout_job(opened["index"], job["job_id"])
+
+    # explicit config missing endpoint credentials/models fails before work
+    for bad_cfg in (
+        _cfg(base_url=""),
+        _cfg(api_key="   "),
+        _cfg(model="", scout_model="", answer_model=""),
+        _cfg(base_url="", api_key=""),
+    ):
+        with pytest.raises(svaf_runner.RunnerConfigError):
+            svaf_runner.run_scout_job(
+                opened["index"], job["job_id"], model_config=bad_cfg
+            )
+
+    store = svaf_store.SVAFStore.open(Path(opened["index"]))
+    try:
+        fresh = store.scout_get_job(job["job_id"])
+        assert fresh["status"] == "queued"
+        assert fresh["finished_at"] is None
+        assert fresh["owner_id"] is None
+        assert fresh["segments"][0]["status"] == "queued"
+        assert fresh["stats"].get("usage", {}) == {}
+    finally:
+        store.close()
+
+
+@needs_ffmpeg
+def test_malformed_tool_actions_continue_to_finish(tmp_path, sample_video):
+    state = {"step": 0, "errors": []}
+
+    def respond(messages, model, call_no):
+        if model == "answer-m":
+            return json.dumps({
+                "answer": "Finished despite malformed actions.",
+                "claims": [],
+                "not_covered": [],
+            })
+        state["step"] += 1
+        last = _text(messages[-1])
+        if state["step"] == 1:
+            return json.dumps({"action": "dance"})
+        if state["step"] == 2:
+            payload = json.loads(last)
+            state["errors"].append(payload.get("error"))
+            return json.dumps({
+                "action": "frames",
+                "spans": [[0, 9000]],
+                "mode": "frames",
+                "count": 100000,
+            })
+        if state["step"] == 3:
+            payload = json.loads(last)
+            state["errors"].append(payload.get("error"))
+            return json.dumps({
+                "action": "frames",
+                "points": list(range(0, 9000, 100)),
+                "mode": "frames",
+            })
+        if state["step"] == 4:
+            payload = json.loads(last)
+            state["errors"].append(payload.get("error"))
+            return json.dumps({
+                "action": "finish",
+                "status": "partial",
+                "summary": {"reason": "malformed handled"},
+            })
+        raise AssertionError(f"unexpected scout step {state['step']}")
+
+    client = ScriptedClient(respond)
+    result = svaf_runner.read_video(
+        str(sample_video),
+        output_dir=tmp_path / "out",
+        model_config=_cfg(),
+        client=client,
+    )
+
+    assert state["step"] == 4
+    assert state["errors"] == ["invalid_action", "invalid", "invalid"]
+    assert [call["model"] for call in client.calls] == [
+        "scout-m", "scout-m", "scout-m", "scout-m", "answer-m",
+    ]
+    assert result["status"] == "answered"
+    assert result["usage"]["scout"]["rounds"] == 4
+    status = svaf_scout.job_status(result["index"], result["job_id"])
+    assert status["job"]["status"] == "partial"
+    assert status["segments"][0]["status"] == "partial"
+    assert status["segments"][0]["stats"]["reason"] == "malformed handled"
 
 
 @needs_ffmpeg

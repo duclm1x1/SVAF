@@ -10,6 +10,7 @@ never reported as complete.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -87,7 +88,9 @@ def _merge_budget(budget: dict | None) -> dict:
     }
 
 
-def _resolve_model_config(model_config: dict | None) -> dict:
+def _resolve_model_config(
+    model_config: dict | None, *, require_endpoint: bool = True
+) -> dict:
     config = model_config if model_config is not None else provider_config()
     if not config:
         raise RunnerConfigError(
@@ -105,12 +108,30 @@ def _resolve_model_config(model_config: dict | None) -> dict:
     resolved.setdefault("supports_audio", False)
     resolved.setdefault("price_in", None)
     resolved.setdefault("price_out", None)
-    if not resolved.get("scout_model") or not resolved.get("answer_model"):
-        raise RunnerConfigError(
-            "model provider config requires scout_model and answer_model "
-            "(or model)"
-        )
+    for role in ("scout_model", "answer_model"):
+        value = resolved.get(role)
+        if not isinstance(value, str) or not value.strip():
+            raise RunnerConfigError(
+                f"model provider config requires non-empty {role} (or model)"
+            )
+    if require_endpoint:
+        missing = [
+            key
+            for key in ("base_url", "api_key", "model")
+            if not isinstance(resolved.get(key), str)
+            or not resolved[key].strip()
+        ]
+        if missing:
+            raise RunnerConfigError(
+                "model provider config missing required keys: "
+                + ", ".join(missing)
+            )
     return resolved
+
+
+def _warn(warnings: list[str], message: str) -> None:
+    if message not in warnings:
+        warnings.append(message)
 
 
 def _close_client(client) -> None:
@@ -120,6 +141,71 @@ def _close_client(client) -> None:
             close()
         except Exception:  # noqa: BLE001 - best-effort cleanup
             pass
+
+
+class _OwnerLease:
+    """Owner lease keeper with a background heartbeat thread."""
+
+    def __init__(
+        self,
+        store: SVAFStore,
+        job_id: str,
+        owner_id: str,
+        ttl_ms: int,
+        warnings: list[str],
+    ) -> None:
+        self.store = store
+        self.job_id = job_id
+        self.owner_id = owner_id
+        self.ttl_ms = max(1, int(ttl_ms))
+        self.warnings = warnings
+        self.lost = threading.Event()
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def renew(self) -> bool:
+        with self._lock:
+            if self.lost.is_set():
+                return False
+            try:
+                ok = bool(
+                    self.store.scout_renew_owner(
+                        self.job_id, self.owner_id, ttl_ms=self.ttl_ms
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - treat as lease loss
+                _warn(
+                    self.warnings,
+                    f"owner lease renewal failed: {type(exc).__name__}: {exc}",
+                )
+                self.lost.set()
+                return False
+            if not ok:
+                _warn(self.warnings, "owner lease lost: renewal failed")
+                self.lost.set()
+            return ok
+
+    def start(self) -> None:
+        interval = max(0.01, self.ttl_ms / 4000.0)
+
+        def _heartbeat() -> None:
+            while not self._stop.is_set():
+                if not self.renew():
+                    return
+                if self._stop.wait(interval):
+                    return
+
+        self._thread = threading.Thread(
+            target=_heartbeat, name="svaf-owner-heartbeat", daemon=True
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
 
 
 def _json_text(payload) -> str:
@@ -269,6 +355,7 @@ def scout_segment_loop(
     budget: dict,
     max_rounds: int | None = None,
     warnings: list | None = None,
+    renew_lease=None,
 ) -> dict:
     """Drive one claimed runner segment to a recorded finish via JSON actions."""
     if warnings is None:
@@ -280,6 +367,13 @@ def scout_segment_loop(
 
     def finish(status: str, summary: dict | None) -> dict:
         nonlocal final_reason
+        if renew_lease is not None:
+            try:
+                lease_ok = bool(renew_lease())
+            except Exception:  # noqa: BLE001 - treat as lease loss
+                lease_ok = False
+            if not lease_ok:
+                raise RunnerError("owner lease lost before segment finish")
         result = svaf_scout.finish_segment(
             index, job_id, segment_id, status=status, summary=summary
         )
@@ -420,14 +514,77 @@ def scout_segment_loop(
             name = action.get("action")
             if name == "frames":
                 try:
-                    points = action.get("points")
-                    if points is not None:
-                        points = _parse_points(points)
-                    spans = action.get("spans")
-                    if spans is not None:
-                        spans = _parse_pairs(spans, label="spans")
-                    mode = action.get("mode") if action.get("mode") is not None else "frames"
-                    count = action.get("count") if action.get("count") is not None else 1
+                    mode = (
+                        action.get("mode")
+                        if action.get("mode") is not None else "frames"
+                    )
+                    if mode not in ("frames", "sheet"):
+                        raise ProtocolError(
+                            "invalid", f"invalid frames mode: {mode!r}"
+                        )
+                    max_points = 24 if mode == "frames" else 64
+                    raw_count = (
+                        action.get("count")
+                        if action.get("count") is not None else 1
+                    )
+                    if isinstance(raw_count, bool) or not isinstance(
+                        raw_count, (int, str)
+                    ):
+                        raise ProtocolError(
+                            "invalid", f"invalid count: {raw_count!r}"
+                        )
+                    try:
+                        count = int(raw_count)
+                    except (TypeError, ValueError):
+                        raise ProtocolError(
+                            "invalid", f"invalid count: {raw_count!r}"
+                        ) from None
+                    if count < 1 or count > max_points:
+                        raise ProtocolError(
+                            "invalid",
+                            f"invalid count: {count} (must be 1..{max_points})",
+                        )
+                    raw_points = action.get("points")
+                    if raw_points is not None:
+                        if not isinstance(raw_points, list):
+                            raise ProtocolError(
+                                "invalid", "points must be a list"
+                            )
+                        if len(raw_points) > max_points:
+                            raise ProtocolError(
+                                "invalid",
+                                f"too many points: {len(raw_points)} "
+                                f"(max {max_points})",
+                            )
+                    raw_spans = action.get("spans")
+                    if raw_spans is not None:
+                        if not isinstance(raw_spans, list):
+                            raise ProtocolError(
+                                "invalid", "spans must be a list"
+                            )
+                        if len(raw_spans) > max_points:
+                            raise ProtocolError(
+                                "invalid",
+                                f"too many spans: {len(raw_spans)} "
+                                f"(max {max_points})",
+                            )
+                    requested = (len(raw_points) if raw_points else 0) + (
+                        len(raw_spans) * count if raw_spans else 0
+                    )
+                    if requested > max_points:
+                        raise ProtocolError(
+                            "invalid",
+                            f"frames request too large: {requested} timestamps "
+                            f"(max {max_points}); lower count or split the request",
+                        )
+                    points = (
+                        _parse_points(raw_points)
+                        if raw_points is not None else None
+                    )
+                    spans = (
+                        _parse_pairs(raw_spans, label="spans")
+                        if raw_spans is not None else None
+                    )
                     long_edge = (
                         action.get("long_edge")
                         if action.get("long_edge") is not None
@@ -644,92 +801,124 @@ def run_scout_job(
     client=None,
     workers: int = 1,
     lease_ms: int = 120_000,
+    owner_ttl_ms: int = 60_000,
 ) -> dict:
-    """Run all claimable segments of a runner-mode scout job with an owner lease."""
-    resolved = _resolve_model_config(model_config)
+    """Run all claimable segments of a runner-mode scout job with an owner lease.
+
+    Workers claim segments lazily (one at a time, when free), a background
+    heartbeat renews the owner lease while model calls run, and the owner lease
+    is renewed again before every segment finish and before job finalization.
+    If the lease is lost, claiming/finalization stops and warnings are returned.
+    """
+    resolved = _resolve_model_config(model_config, require_endpoint=client is None)
     owns_client = client is None
     if owns_client:
         client = ModelClient(resolved)
     store = SVAFStore.open(Path(index))
     warnings: list[str] = []
+    lease: _OwnerLease | None = None
     try:
         job = store.scout_get_job(job_id)
         if job.get("mode") != "runner":
             raise RunnerError("not a runner job")
         owner = f"runner-{uuid.uuid4().hex[:8]}"
-        if not store.scout_acquire_owner(job_id, owner, ttl_ms=60_000):
+        ttl_ms = max(1, int(owner_ttl_ms))
+        if not store.scout_acquire_owner(job_id, owner, ttl_ms=ttl_ms):
             raise RunnerError("job owned by another runner")
+        lease = _OwnerLease(store, job_id, owner, ttl_ms, warnings)
+        lease.start()
         try:
             pool_size = max(1, int(workers))
-            with ThreadPoolExecutor(max_workers=pool_size) as pool:
-                futures = []
-                slot = 0
-                while True:
-                    if not store.scout_renew_owner(
-                        job_id, owner, ttl_ms=60_000
-                    ):
-                        warnings.append("owner lease renewal failed; stop claiming")
+            job_budget = job.get("budget") or _merge_budget(None)
+
+            def worker_loop(slot_index: int) -> list[dict]:
+                worker_id = f"{owner}:{slot_index}"
+                completed: list[dict] = []
+                while not lease.lost.is_set():
+                    if not lease.renew():
                         break
-                    worker_id = f"{owner}:{slot % pool_size}"
-                    claim = store.scout_claim_segment(
-                        job_id,
-                        worker_id=worker_id,
-                        mode="runner",
-                        lease_ms=lease_ms,
-                        perceiver=resolved["scout_model"],
-                        skill_version="svaf-runner-1",
-                    )
+                    try:
+                        claim = store.scout_claim_segment(
+                            job_id,
+                            worker_id=worker_id,
+                            mode="runner",
+                            lease_ms=lease_ms,
+                            perceiver=resolved["scout_model"],
+                            skill_version="svaf-runner-1",
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        _warn(
+                            warnings,
+                            f"worker {slot_index}: claim failed: "
+                            f"{type(exc).__name__}: {exc}",
+                        )
+                        break
                     if claim is None:
                         break
-                    slot += 1
                     segment = claim["segment"]
-                    segment_id = segment["segment_id"]
-                    run_id = claim["run_id"]
-                    budget = claim.get("budget") or job.get("budget") or _merge_budget(None)
-
-                    def _run_claimed(
-                        seg_id=segment_id,
-                        seg_run_id=run_id,
-                        seg_budget=budget,
-                    ):
-                        try:
-                            return scout_segment_loop(
-                                index,
-                                job_id=job_id,
-                                segment_id=seg_id,
-                                run_id=seg_run_id,
-                                model_config=resolved,
-                                client=client,
-                                budget=seg_budget,
-                                warnings=warnings,
+                    seg_id = segment["segment_id"]
+                    seg_run_id = claim["run_id"]
+                    seg_budget = claim.get("budget") or job_budget
+                    try:
+                        result = scout_segment_loop(
+                            index,
+                            job_id=job_id,
+                            segment_id=seg_id,
+                            run_id=seg_run_id,
+                            model_config=resolved,
+                            client=client,
+                            budget=seg_budget,
+                            warnings=warnings,
+                            renew_lease=lease.renew,
+                        )
+                        completed.append(result)
+                    except Exception as exc:  # noqa: BLE001 - isolate failures
+                        message = f"{type(exc).__name__}: {exc}"
+                        if lease.lost.is_set():
+                            _warn(
+                                warnings,
+                                f"segment {seg_id}: owner lease lost; "
+                                f"segment not finished ({message})",
                             )
-                        except Exception as exc:  # noqa: BLE001 - isolate failures
-                            message = f"{type(exc).__name__}: {exc}"
-                            warnings.append(
-                                f"segment {seg_id} failed: {message}"
-                            )
+                            completed.append({
+                                "segment_id": seg_id,
+                                "status": "lease_lost",
+                                "error": message,
+                            })
+                            break
+                        _warn(warnings, f"segment {seg_id} failed: {message}")
+                        if lease.renew():
                             try:
                                 svaf_scout.finish_segment(
-                                    index, job_id, seg_id,
+                                    index,
+                                    job_id,
+                                    seg_id,
                                     status="failed",
                                     summary={"reason": f"error: {message}"},
                                 )
                             except Exception:  # noqa: BLE001
                                 pass
-                            return {
-                                "segment_id": seg_id,
-                                "status": "failed",
-                                "error": message,
-                            }
+                        completed.append({
+                            "segment_id": seg_id,
+                            "status": "failed",
+                            "error": message,
+                        })
+                return completed
 
-                    futures.append(pool.submit(_run_claimed))
+            with ThreadPoolExecutor(max_workers=pool_size) as pool:
+                futures = [
+                    pool.submit(worker_loop, slot)
+                    for slot in range(pool_size)
+                ]
                 for future in futures:
                     try:
                         future.result()
                     except Exception as exc:  # noqa: BLE001
-                        warnings.append(
-                            f"worker failed: {type(exc).__name__}: {exc}"
+                        _warn(
+                            warnings,
+                            f"worker failed: {type(exc).__name__}: {exc}",
                         )
+            lease.stop()
 
             fresh = store.scout_get_job(job_id)
             segments = fresh.get("segments") or []
@@ -737,17 +926,31 @@ def run_scout_job(
             all_done = bool(segments) and all(
                 seg.get("status") == "done" for seg in segments
             )
-            status = "done" if all_done else "partial"
-            if not fresh.get("finished_at") or fresh.get("status") != status:
-                store.scout_update_job(job_id, status=status, finished=True)
-            fresh = store.scout_get_job(job_id)
+            computed_status = "done" if all_done else "partial"
+            lease_ok = not lease.lost.is_set() and lease.renew()
+            if lease_ok:
+                if not fresh.get("finished_at") or fresh.get("status") != computed_status:
+                    store.scout_update_job(
+                        job_id, status=computed_status, finished=True
+                    )
+                    fresh = store.scout_get_job(job_id)
+                status = computed_status
+            else:
+                _warn(
+                    warnings,
+                    "owner lease lost; skipped job finalization",
+                )
+                status = fresh.get("status") or computed_status
             return {
                 "job_id": job_id,
                 "status": status,
                 "progress": progress,
                 "usage": dict((fresh.get("stats") or {}).get("usage") or {}),
+                "warnings": list(warnings),
             }
         finally:
+            if lease is not None:
+                lease.stop()
             try:
                 store.scout_release_owner(job_id, owner)
             except Exception:  # noqa: BLE001 - best-effort cleanup
@@ -774,16 +977,19 @@ def _append_scout_warnings(
             continue
         reason = (segment.get("stats") or {}).get("reason")
         if reason == "invalid_model_output":
-            warnings.append(
-                f"scout segment {segment.get('segment_id')}: invalid model output"
+            _warn(
+                warnings,
+                f"scout segment {segment.get('segment_id')}: invalid model output",
             )
         elif reason:
-            warnings.append(
-                f"scout segment {segment.get('segment_id')} ended {state}: {reason}"
+            _warn(
+                warnings,
+                f"scout segment {segment.get('segment_id')} ended {state}: {reason}",
             )
         else:
-            warnings.append(
-                f"scout segment {segment.get('segment_id')} ended {state}"
+            _warn(
+                warnings,
+                f"scout segment {segment.get('segment_id')} ended {state}",
             )
 
 
@@ -892,9 +1098,10 @@ def read_video(
     model_config: dict | None = None,
     client=None,
     workers: int = 1,
+    owner_ttl_ms: int = 60_000,
 ) -> dict:
     """Scout a video with the configured model, answer the question, persist claims."""
-    resolved = _resolve_model_config(model_config)
+    resolved = _resolve_model_config(model_config, require_endpoint=client is None)
     owns_client = client is None
     if owns_client:
         client = ModelClient(resolved)
@@ -917,13 +1124,16 @@ def read_video(
             )
             job_id = job["job_id"]
             try:
-                run_scout_job(
+                scout_result = run_scout_job(
                     index,
                     job_id,
                     model_config=resolved,
                     client=client,
                     workers=workers,
+                    owner_ttl_ms=owner_ttl_ms,
                 )
+                for message in scout_result.get("warnings") or []:
+                    _warn(warnings, str(message))
             except Exception as exc:  # noqa: BLE001 - answer with gaps instead
                 warnings.append(
                     f"scout job failed: {type(exc).__name__}: {exc}"
