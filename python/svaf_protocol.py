@@ -1,9 +1,9 @@
-"""SVAF v4 protocol primitives: open/map, effective coverage, dossier.
+"""SVAF v4 protocol primitives: open/map, coverage, dossier, serving, search.
 
 Part 1: index opening, deterministic digest serving through map_index,
 effective coverage view (recorded coverage + exposure ledger) and the
-token-budgeted text dossier. Frames/audio/search/record primitives are added
-by later tasks in the same module.
+token-budgeted text dossier. Part 2: frame/sheet/audio serving with
+served-evidence registration and scout budget charging, plus index search.
 """
 
 from __future__ import annotations
@@ -12,13 +12,17 @@ import hashlib
 import json
 import re
 import shutil
+import tempfile
 from pathlib import Path
 
+import cv2
+
 from online_reader import get_ffmpeg_input, get_video_info
+from svaf_asr import ExtractorUnavailable
 from svaf_answer import format_timestamp, parse_timestamp
 from svaf_converter import DEFAULT_OUTPUT_DIR, _auto_output_name
 from svaf_digest import build_overview_sheet, make_digest, overview_times
-from svaf_scan import Shot, probe_fps
+from svaf_scan import Shot, decode_audio, iter_raw_frames, probe_fps
 from svaf_store import SVAFStore, StoreError
 
 
@@ -36,6 +40,9 @@ _OVERVIEW_PER_PAGE = _OVERVIEW_COLS * _OVERVIEW_COLS
 _OVERVIEW_MAX_PAGES = 2
 _SAMPLED_FRAME_MS = 33
 _AT_WINDOW_MS = 5_000
+_FRAMES_MAX_POINTS = 24
+_SHEET_MAX_TILES = 64
+_AUDIO_MAX_SECONDS = 60.0
 
 
 class ProtocolError(RuntimeError):
@@ -1174,3 +1181,498 @@ def map_index(
         }
     finally:
         store.close()
+
+
+# ── Frames / audio / search ──────────────────────────────────────────────────
+
+
+def _served_dir(index_path: Path, run_id: int) -> Path:
+    return index_path.parent / f"{index_path.stem}.served" / f"run_{int(run_id)}"
+
+
+def _source_path(store: SVAFStore) -> str:
+    media_path = str((store.media or {}).get("path") or "")
+    if not media_path:
+        raise ProtocolError("invalid", "index has no source media path")
+    return media_path
+
+
+def _register_served(
+    store: SVAFStore,
+    run_id: int,
+    *,
+    kind: str,
+    layer: str,
+    t_start_ms: int,
+    t_end_ms: int,
+    grain: str,
+    samples: list[int] | None,
+    params: dict,
+    path: Path,
+    bytes_sha256: str | None = None,
+) -> str:
+    if bytes_sha256 is None:
+        try:
+            bytes_sha256 = _sha256_file(path)
+        except OSError as exc:
+            raise ProtocolError(
+                "invalid", f"cannot hash served media {path}: {exc}"
+            ) from exc
+    try:
+        return store.add_served_evidence(
+            run_id=int(run_id),
+            kind=kind,
+            layer=layer,
+            t_start_ms=int(t_start_ms),
+            t_end_ms=int(t_end_ms),
+            grain=grain,
+            samples=samples,
+            params=params,
+            bytes_sha256=bytes_sha256,
+        )
+    except StoreError as exc:
+        raise ProtocolError(
+            "invalid", f"cannot register served evidence: {exc}"
+        ) from exc
+
+
+def _frame_timestamps(
+    *,
+    points: list[str | int] | None,
+    spans: list[tuple[str | int, str | int]] | None,
+    count: int,
+    duration: int,
+    mode: str,
+) -> list[int]:
+    if duration <= 0:
+        raise ProtocolError("invalid", "media has no duration")
+    raw: list[int] = []
+    if points is not None:
+        for value in points:
+            raw.append(max(0, min(duration - 1, parse_ts(value))))
+    if spans is not None:
+        try:
+            per_span = int(count)
+        except (TypeError, ValueError) as exc:
+            raise ProtocolError("invalid", f"invalid count: {count!r}") from exc
+        if per_span <= 0:
+            raise ProtocolError("invalid", f"invalid count: {count!r}")
+        for span in spans:
+            try:
+                a_raw, b_raw = span[0], span[1]
+            except (TypeError, IndexError, KeyError) as exc:
+                raise ProtocolError("invalid", f"invalid span: {span!r}") from exc
+            start = max(0, min(duration, parse_ts(a_raw)))
+            end = max(0, min(duration, parse_ts(b_raw)))
+            if end <= start:
+                continue
+            for index in range(per_span):
+                t_ms = int(
+                    round(start + (end - start) * (index + 0.5) / per_span)
+                )
+                raw.append(max(0, min(duration - 1, t_ms)))
+    if not raw:
+        raise ProtocolError("invalid", "points or spans required")
+    times = sorted(set(raw))
+    cap = _FRAMES_MAX_POINTS if mode == "frames" else _SHEET_MAX_TILES
+    if len(times) > cap:
+        raise ProtocolError(
+            "invalid", f"{mode} mode accepts at most {cap} timestamps per call"
+        )
+    return times
+
+
+def serve_frames(
+    index: str | Path,
+    *,
+    run_id: int,
+    points: list[str | int] | None = None,
+    spans: list[tuple[str | int, str | int]] | None = None,
+    mode: str = "frames",
+    count: int = 1,
+    long_edge: int = 1280,
+) -> dict:
+    """Serve point frames or sampled contact sheets and record exposure."""
+    if mode not in ("frames", "sheet"):
+        raise ProtocolError("invalid", f"invalid frames mode: {mode}")
+    index_path = Path(index)
+    store = _open_store(index_path)
+    try:
+        _require_run(store, run_id)
+        duration = _coverage_duration(store)
+        timestamps = _frame_timestamps(
+            points=points,
+            spans=spans,
+            count=count,
+            duration=duration,
+            mode=mode,
+        )
+        source = _source_path(store)
+        served_dir = _served_dir(index_path, run_id)
+        params = {"surface": "frames", "mode": mode}
+
+        if mode == "sheet":
+            first, last = timestamps[0], timestamps[-1]
+            _charge_media(store, run_id, media_items=1)
+            try:
+                paths = build_overview_sheet(
+                    source,
+                    timestamps,
+                    served_dir,
+                    max_pages=1,
+                    name=f"sheet_{first}_{last}",
+                )
+            except Exception as exc:  # noqa: BLE001 - surface as protocol error
+                raise ProtocolError(
+                    "invalid", f"sheet failed: {exc}"
+                ) from exc
+            if not paths:
+                raise ProtocolError("invalid", "no frames decoded for sheet")
+            items: list[dict] = []
+            for path_str in paths:
+                path = Path(path_str)
+                evidence_id = _register_served(
+                    store,
+                    run_id,
+                    kind="sheet",
+                    layer="visual",
+                    t_start_ms=first,
+                    t_end_ms=last,
+                    grain="sampled",
+                    samples=timestamps,
+                    params=params,
+                    path=path,
+                )
+                items.append({
+                    "evidence_id": evidence_id,
+                    "kind": "sheet",
+                    "path": str(path),
+                    "mime": "image/jpeg",
+                    "t_start_ms": first,
+                    "t_end_ms": last,
+                    "grain": "sampled",
+                    "samples": timestamps,
+                })
+            return {"items": items, "mode": mode}
+
+        frames: dict[int, object] = {}
+        try:
+            fps = probe_fps(source)
+            for t_ms, frame in iter_raw_frames(
+                source, timestamps, long_edge=long_edge, fps=fps
+            ):
+                frames[int(t_ms)] = frame
+        except Exception as exc:  # noqa: BLE001 - surface as protocol error
+            raise ProtocolError(
+                "invalid", f"frame extraction failed: {exc}"
+            ) from exc
+        selected = [t for t in timestamps if t in frames]
+        if not selected:
+            raise ProtocolError("invalid", "no frames decoded")
+        _charge_media(store, run_id, media_items=len(selected))
+        served_dir.mkdir(parents=True, exist_ok=True)
+        items = []
+        for t_ms in selected:
+            ok, encoded = cv2.imencode(
+                ".jpg", frames[t_ms], [int(cv2.IMWRITE_JPEG_QUALITY), 85]
+            )
+            if not ok:
+                raise ProtocolError(
+                    "invalid", f"failed to encode frame at {t_ms} ms"
+                )
+            path = served_dir / f"frame_{t_ms}.jpg"
+            path.write_bytes(encoded.tobytes())
+            evidence_id = _register_served(
+                store,
+                run_id,
+                kind="frame",
+                layer="visual",
+                t_start_ms=t_ms,
+                t_end_ms=t_ms,
+                grain="point",
+                samples=[t_ms],
+                params=params,
+                path=path,
+            )
+            items.append({
+                "evidence_id": evidence_id,
+                "kind": "frame",
+                "path": str(path),
+                "mime": "image/jpeg",
+                "t_start_ms": t_ms,
+                "t_end_ms": t_ms,
+                "grain": "point",
+                "samples": [t_ms],
+            })
+        return {"items": items, "mode": mode}
+    finally:
+        store.close()
+
+
+def _audio_spans(
+    *,
+    spans: list[tuple[str | int, str | int]] | None,
+    at: str | int | None,
+    window_ms: int,
+    duration: int,
+) -> list[tuple[int, int]]:
+    parsed: list[tuple[int, int]] = []
+    if spans is not None:
+        for span in spans:
+            try:
+                a_raw, b_raw = span[0], span[1]
+            except (TypeError, IndexError, KeyError) as exc:
+                raise ProtocolError("invalid", f"invalid span: {span!r}") from exc
+            start, end = parse_ts(a_raw), parse_ts(b_raw)
+            if end <= start:
+                raise ProtocolError("invalid", f"invalid span: {span!r}")
+            parsed.append((start, end))
+    elif at is not None:
+        at_ms = parse_ts(at)
+        try:
+            window = max(0, int(window_ms))
+        except (TypeError, ValueError) as exc:
+            raise ProtocolError(
+                "invalid", f"invalid window_ms: {window_ms!r}"
+            ) from exc
+        start = max(0, at_ms - window)
+        end = min(duration, at_ms + window) if duration > 0 else at_ms + window
+        if end <= start:
+            raise ProtocolError("invalid", "empty audio window")
+        parsed.append((start, end))
+    if not parsed:
+        raise ProtocolError("invalid", "spans or at required")
+    clipped: list[tuple[int, int]] = []
+    for start, end in parsed:
+        if duration > 0:
+            start = max(0, min(duration, start))
+            end = max(0, min(duration, end))
+        else:
+            start = max(0, start)
+        if end > start:
+            clipped.append((start, end))
+    if not clipped:
+        raise ProtocolError("invalid", "spans are outside the media duration")
+    return clipped
+
+
+def serve_audio(
+    index: str | Path,
+    *,
+    run_id: int,
+    spans: list[tuple[str | int, str | int]] | None = None,
+    at: str | int | None = None,
+    window_ms: int = 5000,
+    max_seconds: float = 30.0,
+) -> dict:
+    """Decode and serve 16 kHz mono WAV clips, recording exposure."""
+    index_path = Path(index)
+    store = _open_store(index_path)
+    try:
+        _require_run(store, run_id)
+        digest = _load_digest(store)
+        audio_streams = (digest.get("probe") or {}).get("audio") or []
+        if not audio_streams:
+            raise ProtocolError("no_audio", "source has no audio stream")
+        duration = _coverage_duration(store)
+        clips = _audio_spans(
+            spans=spans, at=at, window_ms=window_ms, duration=duration
+        )
+        total_ms = sum(end - start for start, end in clips)
+        try:
+            max_cap_ms = min(float(max_seconds), _AUDIO_MAX_SECONDS) * 1000
+        except (TypeError, ValueError) as exc:
+            raise ProtocolError(
+                "invalid", f"invalid max_seconds: {max_seconds!r}"
+            ) from exc
+        if total_ms > max_cap_ms:
+            raise ProtocolError(
+                "invalid",
+                f"audio request {total_ms} ms exceeds cap {max_cap_ms:.0f} ms",
+            )
+        source = _source_path(store)
+        served_dir = _served_dir(index_path, run_id)
+        decoded: list[tuple[int, int, bytes]] = []
+        with tempfile.TemporaryDirectory(prefix="svaf_audio_") as tmp:
+            for position, (start, end) in enumerate(clips):
+                workdir = Path(tmp) / f"span_{position}"
+                try:
+                    bundle = decode_audio(
+                        source,
+                        workdir=workdir,
+                        start_ms=start,
+                        length_ms=end - start,
+                        need_16k=True,
+                        need_32k=False,
+                        detect_silence=False,
+                    )
+                except (ExtractorUnavailable, OSError) as exc:
+                    raise ProtocolError(
+                        "invalid", f"audio decode failed: {exc}"
+                    ) from exc
+                wav_path = Path(bundle.wav16)
+                if not wav_path.is_file():
+                    raise ProtocolError(
+                        "invalid", f"audio decode produced no wav for {start}-{end}"
+                    )
+                decoded.append((start, end, wav_path.read_bytes()))
+        _charge_media(
+            store, run_id, media_items=len(clips), audio_ms=total_ms
+        )
+        served_dir.mkdir(parents=True, exist_ok=True)
+        items: list[dict] = []
+        for start, end, payload in decoded:
+            path = served_dir / f"audio_{start}_{end}.wav"
+            path.write_bytes(payload)
+            evidence_id = _register_served(
+                store,
+                run_id,
+                kind="audio",
+                layer="audio",
+                t_start_ms=start,
+                t_end_ms=end,
+                grain="continuous",
+                samples=None,
+                params={
+                    "surface": "audio",
+                    "sample_rate": 16000,
+                    "channels": 1,
+                },
+                path=path,
+                bytes_sha256=hashlib.sha256(payload).hexdigest(),
+            )
+            items.append({
+                "evidence_id": evidence_id,
+                "kind": "audio",
+                "path": str(path),
+                "mime": "audio/wav",
+                "t_start_ms": start,
+                "t_end_ms": end,
+                "grain": "continuous",
+            })
+        return {"items": items}
+    finally:
+        store.close()
+
+
+def _hit_modality(citations: list) -> str | None:
+    for citation in citations or []:
+        if isinstance(citation, dict) and citation.get("modality"):
+            return str(citation["modality"])
+    return None
+
+
+def _trim_citations(citations: list) -> list[dict]:
+    trimmed: list[dict] = []
+    for citation in citations or []:
+        if not isinstance(citation, dict):
+            continue
+        item = {
+            "evidence_id": citation.get("evidence_id"),
+            "modality": citation.get("modality"),
+            "t_start_ms": citation.get("t_start_ms"),
+            "t_end_ms": citation.get("t_end_ms"),
+        }
+        if citation.get("observation_id") is not None:
+            item["observation_id"] = citation["observation_id"]
+        if citation.get("claim_id") is not None:
+            item["claim_id"] = citation["claim_id"]
+        trimmed.append(item)
+    return trimmed
+
+
+def _hit_claim_id(item: dict, citations: list) -> object:
+    if item.get("kind") == "claim" and item.get("ref_id") is not None:
+        return item.get("ref_id")
+    for citation in citations or []:
+        if isinstance(citation, dict) and citation.get("claim_id") is not None:
+            return citation["claim_id"]
+    return None
+
+
+def _search_hits(result: dict, top_k: int) -> list[dict]:
+    hits: list[dict] = []
+    seen: set[tuple[str, int, int]] = set()
+    for claim in result.get("claims") or []:
+        if len(hits) >= top_k:
+            break
+        text = str(claim.get("text") or "").strip()
+        if not text:
+            continue
+        start = int(claim.get("t_start_ms") or 0)
+        end = int(claim.get("t_end_ms") or 0)
+        key = (text, start, end)
+        if key in seen:
+            continue
+        seen.add(key)
+        citations = claim.get("citations") or []
+        hits.append({
+            "text": text,
+            "kind": claim.get("kind"),
+            "t_start_ms": start,
+            "t_end_ms": end,
+            "modality": _hit_modality(citations),
+            "claim_id": _hit_claim_id(claim, citations),
+            "citations": _trim_citations(citations),
+        })
+    for hit in result.get("retrieved") or []:
+        if len(hits) >= top_k:
+            break
+        text = str(hit.get("text") or "").strip()
+        if not text:
+            continue
+        start = int(hit.get("t_start_ms") or 0)
+        end = int(hit.get("t_end_ms") or 0)
+        key = (text, start, end)
+        if key in seen:
+            continue
+        seen.add(key)
+        citations = hit.get("citations") or []
+        entry = {
+            "text": text,
+            "kind": hit.get("kind"),
+            "t_start_ms": start,
+            "t_end_ms": end,
+            "modality": _hit_modality(citations),
+            "claim_id": _hit_claim_id(hit, citations),
+            "citations": _trim_citations(citations),
+        }
+        if hit.get("score") is not None:
+            entry["score"] = hit.get("score")
+        hits.append(entry)
+    return hits
+
+
+def search_index(
+    index: str | Path,
+    query: str,
+    *,
+    at: str | int | None = None,
+    top_k: int = 10,
+) -> dict:
+    """Search recorded observations/claims/events through svaf_query."""
+    text = str(query or "").strip()
+    if not text:
+        raise ProtocolError("invalid", "query must be non-empty")
+    at_ms = parse_ts(at) if at is not None else None
+    try:
+        limit = int(top_k)
+    except (TypeError, ValueError) as exc:
+        raise ProtocolError("invalid", f"invalid top_k: {top_k!r}") from exc
+    if limit <= 0:
+        raise ProtocolError("invalid", f"invalid top_k: {top_k!r}")
+    store = _open_store(Path(index))
+    try:
+        from svaf_query import query as run_query
+
+        result = run_query(store, text, at=at_ms, top_k=limit)
+    finally:
+        store.close()
+    result_at = result.get("at_ms")
+    return {
+        "query": text,
+        "at_ms": result_at if result_at is not None else at_ms,
+        "hits": _search_hits(result, limit),
+        "status": result.get("status"),
+        "answer": result.get("answer"),
+    }
