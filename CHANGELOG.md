@@ -1,5 +1,73 @@
 # Changelog
 
+## 4.0.0 — 2026-12-19
+
+### Added
+- **System A: SVAF Protocol (model-as-perceiver, no model keys).** The calling
+  harness's own model perceives the video; SVAF serves evidence and keeps time,
+  coverage, budgets and memory. New module `python/svaf_protocol.py` with
+  open/map/frames/audio/search/record/verify and effective coverage.
+- 11 new MCP tools (35 total with the 24 v3 tools): `svaf_open`, `svaf_map`,
+  `svaf_frames`, `svaf_audio`, `svaf_search`, `svaf_record`, `svaf_verify`,
+  `svaf_scout_start`, `svaf_scout_claim`, `svaf_scout_finish`,
+  `svaf_scout_status`.
+- CLI `svaf protocol` group with 11 subcommands (`open`, `map`, `frames`,
+  `audio`, `search`, `record`, `verify`, `scout-start`, `scout-claim`,
+  `scout-finish`, `scout-status`).
+- Deterministic digest in `python/svaf_digest.py`: ffprobe metadata, shots,
+  black/freeze/silence signals, overview contact sheet and waveform (absent for
+  video-only sources). The default load packet is a token-budgeted dossier, one
+  overview contact sheet and the waveform; `preset="rich"` is an opt-in that adds
+  capped detail sheets.
+- Scout in both modes (`python/svaf_scout.py`): segment planner (fixed 60 s
+  chunks when there are no shots), persistent jobs with lease/claim/finish/status,
+  and atomic budget enforcement. `external` jobs are claimed by protocol helpers;
+  `runner` jobs by System B workers.
+- **System B: SVAF Runner (opt-in).** `python/svaf_model.py` (OpenAI-compatible
+  chat client) and `python/svaf_runner.py` (read, scout and answer loops with
+  owner lease, budgets and mockable transport). Configured with `SVAF_MODEL_BASE_URL`,
+  `SVAF_MODEL_API_KEY`, `SVAF_MODEL`, plus optional `SVAF_MODEL_SCOUT`,
+  `SVAF_MODEL_ANSWER` and `SVAF_MODEL_SCOUT_AUDIO`. Without the three core
+  variables, runner calls raise `ModelError` before any HTTP request.
+- HTTP runner routes on the existing server and auth: `POST /v1/read`,
+  `POST /v1/scout` (returns `202` and a `job_id`) and `GET /v1/jobs/{job_id}`
+  (requires `index` unless the job is known in memory).
+- CLI `svaf run`, `svaf scout` and `svaf job`.
+- Store schema v3: additive tables `served_evidence`, `scout_jobs` and
+  `scout_segments`.
+- Accuracy scorer `python/svaf_eval_v4.py` and the seed fixture
+  `test/fixtures/v4_eval_qa.json`.
+- Agent skill `skills/svaf-scout/SKILL.md` for the System A scouting loop.
+- Docs: `docs/MODEL-AS-PERCEIVER.md`, `docs/SVAF-RUNNER.md`, `docs/EVAL-v4.md`,
+  `docs/RELEASE-v4.0.0.md`, and the v4 sections of `README.md`, `docs/MCP.md` and
+  `docs/ARCHITECTURE.md`.
+
+### Changed
+- Store schema version is 3. Opening a schema-2 `.svaf` adds the three new
+  tables and bumps the version automatically. Schema versions 1 and 4 are
+  rejected with `StoreError`. The v1 `.svaf.json` projection is unchanged.
+- Evidence and coverage rules: `svaf_record` accepts an observation only when it
+  cites valid evidence served to the same run; the whole batch is rejected if any
+  observation is invalid. Cover notes (`cover`/`empty`) are accepted only when
+  cited evidence covers the span at the layer's granularity (`shots@1` visual,
+  `continuous` audio). Exposure alone is partial, never complete.
+- A scout `finish(done)` is coerced to `partial` while planned layers are not
+  fully covered.
+- The MCP server version is `4.0.0`; the package, plugin manifest and Docker
+  image are `4.0.0`. The 24 v3 tools and the v1 pipeline remain available as
+  legacy/co-pilot compatibility.
+
+### Fixed
+- The v4 eval scorer gates gaps per layer, matches terms on word boundaries
+  (`3` does not match `3000`) and turns protocol errors into scored results
+  instead of crashing the run.
+
+### Notes
+- The v4 accuracy eval needs an independently authored question set (see
+  `docs/EVAL-v4.md`). `test/fixtures/v4_eval_qa.json` is a non-independent seed;
+  no v4 accuracy figure is claimed.
+- No new dependencies.
+
 ## 3.1.0 — 2026-12-18
 
 ### Added

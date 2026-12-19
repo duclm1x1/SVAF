@@ -4,6 +4,59 @@
 (Claude Desktop, Cursor, Cline, Dive, ChatGPT connectors, Gemini clients, …)
 using the MCP Python SDK **2.x** (`mcp>=2,<3`).
 
+## Canonical v4 tools (System A: protocol)
+
+These 11 tools let the calling model perceive video itself while SVAF serves
+evidence, enforces coverage and budgets, and stores memory. They make no model
+API calls and read no model keys. Driver guide:
+[`skills/svaf-scout/SKILL.md`](../skills/svaf-scout/SKILL.md). Design:
+[MODEL-AS-PERCEIVER.md](MODEL-AS-PERCEIVER.md).
+
+| Tool | Read-only | Arguments |
+|---|---|---|
+| `svaf_open` | no | `source` (required), `output_dir`, `perceiver` (default `unknown`), `skill_version`. Mints a run and runs the deterministic digest once. |
+| `svaf_map` | yes | `index`, `run_id` (required), `question`, `at`, `focus`, `token_budget` (default 2000), `preset` (`brief` default / `rich`). Default packet: dossier + overview contact sheet + waveform. |
+| `svaf_frames` | yes | `index`, `run_id`, `points` (CSV timestamps), `spans` (CSV `start-end`), `mode` (`frames` / `sheet`), `count`, `long_edge` (default 1280). Serves evidence-backed frames or contact sheets. |
+| `svaf_audio` | yes | `index`, `run_id`, `spans`, `at`, `window_ms` (default 5000), `max_seconds` (default 30). Serves WAV clips; errors for audio-less sources. |
+| `svaf_search` | yes | `index`, `query` (required), `at`, `top_k` (default 10). Searches recorded claims and observations. |
+| `svaf_record` | no | `index`, `run_id`, `observations` (required array). Evidence-bound, all-or-nothing: any observation without valid same-run `served_evidence` rejects the whole batch. |
+| `svaf_verify` | yes | `index`, `run_id`. Verifies recorded observations against their cited evidence. |
+| `svaf_scout_start` | no | `index`, `mode` (`external` default), `preset`, `layers`, `segments`, `budget`. Creates a persistent scout job. |
+| `svaf_scout_claim` | no | `index`, `job_id`, `worker_id` (required), `perceiver`, `lease_ms` (default 120000). Leases exactly one segment atomically. |
+| `svaf_scout_finish` | no | `index`, `job_id`, `segment_id` (required), `status` (`done` default / `partial` / `failed`), `summary`. A `done` finish is coerced to `partial` while planned layers are not covered. |
+| `svaf_scout_status` | yes | `index`, `job_id` (required). Job status and per-segment progress. |
+
+Mode exclusivity: `svaf_scout_claim` claims only `mode="external"` jobs. Runner
+jobs (`mode="runner"`) are driven by System B and are never claimed here.
+
+The v4 protocol is also available as `svaf protocol <subcommand>` in the CLI
+(`open`, `map`, `frames`, `audio`, `search`, `record`, `verify`, `scout-start`,
+`scout-claim`, `scout-finish`, `scout-status`).
+
+## v4 HTTP runner routes (System B)
+
+System B (`svaf_runner`) calls a configured OpenAI-compatible model itself. It
+is served from the same HTTP server as `/mcp`, with the same bearer auth
+(`SVAF_MCP_TOKEN` / OAuth), and is opt-in: without `SVAF_MODEL_BASE_URL`,
+`SVAF_MODEL_API_KEY` and `SVAF_MODEL`, runner calls raise `ModelError` before
+any HTTP request. Routes:
+
+- `POST /v1/read`: one-call read of a `source`, with optional `question`,
+  `preset`, `scout` and `budget`.
+- `POST /v1/scout`: starts a runner scout job for a `source` or an `index`;
+  returns `202` with `job_id`.
+- `GET /v1/jobs/{job_id}?index=<path>`: job status. `index` is required unless
+  the job is known in memory.
+
+Request and response details, budgets and the CLI counterparts (`svaf run`,
+`svaf scout`, `svaf job`) are in [SVAF-RUNNER.md](SVAF-RUNNER.md).
+
+## Legacy v3 tools (co-pilot compatibility)
+
+The 24 v3 tools below remain available and unchanged for existing clients. They
+are the co-pilot surface, where SVAF returns read/look/perceive results and the
+client answers from them. New protocol work should use the v4 tools above.
+
 ## Canonical v2 tools
 
 | Tool | Purpose |

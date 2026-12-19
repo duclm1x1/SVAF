@@ -1,0 +1,93 @@
+import json
+import re
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+V4_MODULES = [
+    "svaf_digest",
+    "svaf_protocol",
+    "svaf_scout",
+    "svaf_model",
+    "svaf_runner",
+    "svaf_eval_v4",
+]
+
+
+def _read(relative: str) -> str:
+    return (ROOT / relative).read_text(encoding="utf-8")
+
+
+def test_readme_documents_v4_two_systems():
+    text = _read("README.md")
+    lowered = text.lower()
+    assert "model-as-perceiver" in lowered
+    assert "Release-v4.0.0" in text
+    for needle in [
+        "svaf_open",
+        "svaf_scout_start",
+        "/v1/read",
+        "/v1/scout",
+        "/v1/jobs/",
+        "SVAF_MODEL_BASE_URL",
+        "SVAF_MODEL_API_KEY",
+        "SVAF_MODEL_SCOUT",
+        "svaf run",
+        "svaf protocol",
+        "skills/svaf-scout/SKILL.md",
+        "35 tools",
+        "docs/MODEL-AS-PERCEIVER.md",
+        "docs/SVAF-RUNNER.md",
+        "docs/EVAL-v4.md",
+    ]:
+        assert needle in text, needle
+
+
+def test_mcp_doc_lists_v4_canonical_tools():
+    text = _read("docs/MCP.md")
+    for needle in ["svaf_open", "svaf_scout_claim", "svaf_perceive_window", "/v1/"]:
+        assert needle in text, needle
+
+
+def test_architecture_doc_lists_v4_modules_and_schema():
+    text = _read("docs/ARCHITECTURE.md")
+    for needle in [
+        "svaf_digest.py",
+        "svaf_protocol.py",
+        "svaf_scout.py",
+        "svaf_runner.py",
+        "served_evidence",
+        "scout_jobs",
+        "scout_segments",
+    ]:
+        assert needle in text, needle
+
+
+def test_changelog_has_4_0_0_section_on_top():
+    text = _read("CHANGELOG.md")
+    match = re.search(r"^## (\S+)", text, re.MULTILINE)
+    assert match is not None
+    assert match.group(1) == "4.0.0"
+    assert text.index("## 4.0.0") < text.index("## 3.1.0")
+
+
+def test_release_notes_exist():
+    assert (ROOT / "docs" / "RELEASE-v4.0.0.md").is_file()
+
+
+def test_pyproject_version_and_v4_modules():
+    data = tomllib.loads(_read("pyproject.toml"))
+    assert data["project"]["version"] == "4.0.0"
+    py_modules = data["tool"]["setuptools"]["py-modules"]
+    for module in V4_MODULES:
+        assert module in py_modules, module
+
+
+def test_package_and_plugin_versions_are_4_0_0():
+    assert json.loads(_read("package.json"))["version"] == "4.0.0"
+    assert json.loads(_read("dive-plugin.json"))["version"] == "4.0.0"
+    assert "image: svaf:4.0.0" in _read("docker-compose.yml")
+
+
+def test_mcp_server_reports_4_0_0():
+    assert 'version="4.0.0"' in _read("python/svaf_mcp_server.py")

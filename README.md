@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v3.1.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v4.0.0-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -134,6 +134,75 @@ filled on demand. Use `svaf_look` (source pixels) or `svaf_perceive_window`
 `svaf_query_video`, `svaf_answer`, `svaf_zoom_video`, `svaf_verify_video` and
 `svaf_coverage` are focused follow-ups.
 
+### Model-as-perceiver (v4, two parallel systems)
+
+SVAF v4 keeps time, sensors, evidence, coverage, budgets and memory in SVAF; the
+model looks and listens. Both systems share one `.svaf` index (schema v3,
+auto-migrated from v2 on open) and are independent of each other:
+
+| | System A: protocol | System B: runner |
+|---|---|---|
+| Who calls a model | The harness's own model. No SVAF model keys. | SVAF itself, via an OpenAI-compatible endpoint. Opt-in only. |
+| Surface | 11 MCP tools and `svaf protocol ...` CLI | `svaf run` / `svaf scout` / `svaf job`; `POST /v1/read`, `POST /v1/scout`, `GET /v1/jobs/{job_id}` |
+| Driver guide | [`skills/svaf-scout/SKILL.md`](skills/svaf-scout/SKILL.md) | [docs/SVAF-RUNNER.md](docs/SVAF-RUNNER.md) |
+
+**System A (protocol).** MCP tools: `svaf_open`, `svaf_map`, `svaf_frames`,
+`svaf_audio`, `svaf_search`, `svaf_record`, `svaf_verify`, `svaf_scout_start`,
+`svaf_scout_claim`, `svaf_scout_finish`, `svaf_scout_status`. The
+default load packet from `svaf_map` is a token-budgeted dossier, one overview
+contact sheet and a waveform (absent for video-only sources). Everything else is
+fetched on demand; `preset="rich"` adds capped detail sheets.
+
+```bash
+svaf protocol open video.mp4 --output-dir output
+svaf protocol map output/video.svaf --run-id 1 --question "What happens?"
+svaf protocol frames output/video.svaf --run-id 1 --points 00:01,00:05
+svaf protocol frames output/video.svaf --run-id 1 --mode sheet --spans 00:10-00:20
+svaf protocol audio output/video.svaf --run-id 1 --spans 00:10-00:20
+svaf protocol record output/video.svaf --run-id 1 --observations obs.json
+svaf protocol verify output/video.svaf
+svaf protocol scout-start output/video.svaf --mode external
+svaf protocol scout-claim output/video.svaf <job_id> --worker-id w1
+svaf protocol scout-finish output/video.svaf <job_id> <segment_id> --status done
+svaf protocol scout-status output/video.svaf <job_id>
+```
+
+Evidence rule: `svaf_record` rejects any observation that does not cite valid
+evidence served to the same run, and a batch is all-or-nothing. A cover note
+(`cover`/`empty`) counts only when cited evidence covers the span at the layer's
+granularity. Exposure alone (even a full audio clip) is never complete coverage.
+
+**System B (runner, opt-in).** Set all three variables; without them, runner
+calls raise `ModelError` before any HTTP request:
+
+```bash
+export SVAF_MODEL_BASE_URL=https://your-gateway.example/v1
+export SVAF_MODEL_API_KEY=...
+export SVAF_MODEL=your-model-id
+# optional: SVAF_MODEL_SCOUT, SVAF_MODEL_ANSWER, SVAF_MODEL_SCOUT_AUDIO=1
+
+svaf run video.mp4 --question "What happens?" --preset brief
+svaf scout output/video.svaf --layers visual --workers 2
+svaf job --index output/video.svaf <job_id>
+```
+
+The same operations are HTTP routes on the MCP server, behind the existing
+bearer auth (`SVAF_MCP_TOKEN`):
+
+- `POST /v1/read` with `{"source": "...", "question": "...", "preset": "brief"}`
+- `POST /v1/scout` with `{"source": "..."}` or `{"index": "..."}`; returns `202` and a `job_id`
+- `GET /v1/jobs/{job_id}?index=output/video.svaf`
+
+Scout jobs are persistent (`scout_jobs`, `scout_segments`). A capped segment
+ends `partial` with explicit gaps, never a fake `complete`.
+
+Accuracy is not yet measured. [docs/EVAL-v4.md](docs/EVAL-v4.md) defines the
+independent question protocol. `test/fixtures/v4_eval_qa.json` is a
+non-independent seed, so no v4 accuracy figure is claimed.
+
+Read the full design in [docs/MODEL-AS-PERCEIVER.md](docs/MODEL-AS-PERCEIVER.md),
+[docs/SVAF-RUNNER.md](docs/SVAF-RUNNER.md) and [docs/EVAL-v4.md](docs/EVAL-v4.md).
+
 ### Fast read (default)
 
 `ingest_v2` defaults to `depth="read"`: one ffmpeg pass finds shots
@@ -206,7 +275,9 @@ python python/svaf_mcp_server.py --http --port 9000
 
 Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-The server exposes 24 tools with flat arguments; the canonical subset is
+The server exposes 35 tools with flat arguments: 11 v4 protocol tools (see
+[Model-as-perceiver](#model-as-perceiver-v4-two-parallel-systems)) and 24 v3 tools.
+The v3 tools are legacy/co-pilot compatibility; their canonical subset is
 `svaf_ingest`, `svaf_ingest_async`, `svaf_job_status`, `svaf_read`, `svaf_look`,
 `svaf_perceive_window`, `svaf_query_video`, `svaf_answer`, `svaf_zoom_video`,
 `svaf_verify_video`, `svaf_coverage`, `svaf_build_tracks`, `svaf_tracks`,

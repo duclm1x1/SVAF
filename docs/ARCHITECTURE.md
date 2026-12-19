@@ -75,7 +75,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_reader.py` | Query interface: `seek`, `search`, `summarize`, `to_prompt` |
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
-| `python/svaf_mcp_server.py` | MCP server exposing 24 tools (MCP SDK 2.x) |
+| `python/svaf_mcp_server.py` | MCP server exposing 35 tools: 11 v4 protocol + 24 v3 legacy (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
 | `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |
@@ -104,6 +104,43 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_query.py` | FTS5 retrieval, cited query planner, zoom cache, verify |
 | `python/svaf_der.py` | Frame-based diarization error rate |
 | `python/svaf_ingest.py` | v2 ingest (`depth="read"` fast skeleton by default; `"deep"` with `fast`/`balanced`/`max` profiles) writing a `.svaf` index |
+| `python/svaf_digest.py` | v4 deterministic digest: ffprobe metadata, shots, black/freeze/silence signals, overview contact sheet and waveform (no model calls) |
+| `python/svaf_protocol.py` | v4 System A primitives: open/map/frames/audio/search/record/verify, evidence serving and effective coverage |
+| `python/svaf_scout.py` | v4 scout planner and persistent jobs: segment planning (fixed 60 s chunks without shots), lease/claim/finish/status, atomic budgets |
+| `python/svaf_model.py` | v4 OpenAI-compatible chat client for System B (`SVAF_MODEL_*`; mockable transport) |
+| `python/svaf_runner.py` | v4 System B: read/scout/answer loops, owner lease, `/v1/read`, `/v1/scout`, `/v1/jobs/{job_id}` and `svaf run/scout/job` |
+| `python/svaf_eval_v4.py` | v4 accuracy scorer against independently authored questions (`test/fixtures/v4_eval_qa.json` is non-independent) |
+
+## v4 two parallel systems
+
+v4 separates perception from bookkeeping. SVAF always owns time, sensors,
+evidence, coverage, budgets and memory; the model only looks and listens.
+
+- **System A (protocol)**: the harness's own model calls the 11 `svaf_*` v4 MCP
+  tools (or `svaf protocol ...`). SVAF makes no model calls and reads no model
+  keys for these primitives. Guide: `skills/svaf-scout/SKILL.md`.
+- **System B (runner)**: SVAF calls an OpenAI-compatible model through
+  `svaf_model`, driven by `svaf_runner` loops and exposed as `svaf run/scout/job`
+  and `/v1/*` HTTP routes. Opt-in via `SVAF_MODEL_BASE_URL`, `SVAF_MODEL_API_KEY`
+  and `SVAF_MODEL`.
+
+Both systems share the `.svaf` index. The store moves to **schema v3** with
+purely additive tables, migrated automatically from v2 on open:
+
+- `served_evidence`: evidence ids served by the protocol, keyed by `run_id`, with
+  layer, span, grain and content hashes. Content observations must cite evidence
+  served to the same run; `svaf_record` rejects the whole batch otherwise.
+- `scout_jobs`: persistent scout jobs with `mode` (`external` for System A
+  helpers, `runner` for System B workers, never mixed), layers, granularity,
+  budget, status and owner heartbeat.
+- `scout_segments`: planned time segments with status, `run_id`, lease owner and
+  expiry, attempts and stats. A capped or unfinished segment ends `partial` or
+  `skipped`, never `complete`.
+
+Coverage stays honest: exposure alone is partial; `complete` or `empty` needs an
+accepted cover note backed by cited evidence at the layer's granularity
+(`shots@1` for visual, `continuous` for audio). Design details:
+[MODEL-AS-PERCEIVER.md](MODEL-AS-PERCEIVER.md) and [SVAF-RUNNER.md](SVAF-RUNNER.md).
 
 ## v2 full-context storage (Wave 1)
 
