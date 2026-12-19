@@ -55,6 +55,17 @@ def test_lists_flat_tool_schemas():
         "svaf_perceive_window",
         "svaf_verify_video",
         "svaf_clip_video",
+        "svaf_open",
+        "svaf_map",
+        "svaf_frames",
+        "svaf_audio",
+        "svaf_search",
+        "svaf_record",
+        "svaf_verify",
+        "svaf_scout_start",
+        "svaf_scout_claim",
+        "svaf_scout_finish",
+        "svaf_scout_status",
     }
 
     by_name = {tool.name: tool for tool in tools}
@@ -97,6 +108,39 @@ def test_lists_flat_tool_schemas():
     assert set(by_name["svaf_ingest"].input_schema["properties"]) == {
         "input", "output_dir", "profile", "sound", "asr_mode",
         "vision_replay", "depth",
+    }
+    assert set(by_name["svaf_open"].input_schema["properties"]) == {
+        "source", "output_dir", "perceiver", "skill_version",
+    }
+    assert set(by_name["svaf_map"].input_schema["properties"]) == {
+        "index", "run_id", "question", "at", "focus", "token_budget", "preset",
+    }
+    assert set(by_name["svaf_frames"].input_schema["properties"]) == {
+        "index", "run_id", "points", "spans", "mode", "count", "long_edge",
+    }
+    assert set(by_name["svaf_audio"].input_schema["properties"]) == {
+        "index", "run_id", "spans", "at", "window_ms", "max_seconds",
+    }
+    assert set(by_name["svaf_search"].input_schema["properties"]) == {
+        "index", "query", "at", "top_k",
+    }
+    assert set(by_name["svaf_record"].input_schema["properties"]) == {
+        "index", "run_id", "observations",
+    }
+    assert set(by_name["svaf_verify"].input_schema["properties"]) == {
+        "index", "run_id",
+    }
+    assert set(by_name["svaf_scout_start"].input_schema["properties"]) == {
+        "index", "mode", "preset", "layers", "segments", "budget",
+    }
+    assert set(by_name["svaf_scout_claim"].input_schema["properties"]) == {
+        "index", "job_id", "worker_id", "perceiver", "lease_ms",
+    }
+    assert set(by_name["svaf_scout_finish"].input_schema["properties"]) == {
+        "index", "job_id", "segment_id", "status", "summary",
+    }
+    assert set(by_name["svaf_scout_status"].input_schema["properties"]) == {
+        "index", "job_id",
     }
     for tool in tools:
         assert "params (" not in (tool.description or "")
@@ -265,6 +309,12 @@ def test_mcp_instructions_describe_read_loop_and_ingest_depth():
     assert "svaf_read" in text and "svaf_look" in text
     assert "svaf_perceive_window" in text
     assert "depth" in text
+    for name in (
+        "svaf_open", "svaf_map", "svaf_frames", "svaf_audio",
+        "svaf_record", "svaf_verify", "svaf_scout_start",
+        "svaf_scout_claim", "svaf_scout_finish",
+    ):
+        assert name in text
 
     async def scenario():
         async with Client(svaf_mcp_server.mcp) as client:

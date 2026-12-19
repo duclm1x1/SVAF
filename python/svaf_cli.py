@@ -663,6 +663,228 @@ def cmd_vision_manifest(args) -> int:
 
 
 
+# ─── v4 protocol commands ──────────────────────────────────────────────────────
+
+def _protocol_csv(value):
+    if value is None:
+        return None
+    return [part.strip() for part in str(value).split(",") if part.strip()]
+
+
+def _protocol_spans(value):
+    from svaf_protocol import ProtocolError, parse_ts
+
+    if value is None:
+        return None
+    spans = []
+    for part in _protocol_csv(value) or []:
+        if "-" not in part:
+            raise ProtocolError("invalid", f"invalid span: {part!r}")
+        left, right = part.split("-", 1)
+        spans.append((parse_ts(left.strip()), parse_ts(right.strip())))
+    return spans
+
+
+def _protocol_json_arg(value, label):
+    from svaf_protocol import ProtocolError
+
+    if value is None:
+        return None
+    text = str(value).strip()
+    path = Path(text)
+    if path.is_file():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ProtocolError(
+                "invalid", f"cannot parse {label} file {text}: {exc}"
+            ) from exc
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise ProtocolError(
+            "invalid", f"{label} must be a JSON file or inline JSON: {exc}"
+        ) from exc
+
+
+def _copy_items(items, output_dir):
+    import shutil
+
+    dest_dir = Path(output_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for item in items:
+        raw = item.get("path")
+        if not raw:
+            continue
+        src = Path(str(raw))
+        if not src.is_file():
+            continue
+        dest = dest_dir / src.name
+        if dest.resolve() != src.resolve():
+            shutil.copy2(src, dest)
+        item["path"] = str(dest)
+
+
+def _protocol_open(args) -> dict:
+    from svaf_protocol import open_source
+
+    return open_source(
+        args.source,
+        output_dir=args.output_dir or str(SVAF_DIR),
+        perceiver=args.perceiver,
+        skill_version=args.skill_version,
+    )
+
+
+def _protocol_map(args) -> dict:
+    from svaf_protocol import map_index
+
+    result = map_index(
+        args.index,
+        run_id=args.run_id,
+        question=args.question,
+        at=args.at,
+        focus=args.focus,
+        token_budget=args.token_budget,
+        preset=args.preset,
+    )
+    if args.images_dir:
+        _copy_items(result.get("images") or [], args.images_dir)
+    return result
+
+
+def _protocol_frames(args) -> dict:
+    from svaf_protocol import serve_frames
+
+    result = serve_frames(
+        args.index,
+        run_id=args.run_id,
+        points=_protocol_csv(args.points),
+        spans=_protocol_spans(args.spans),
+        mode=args.mode,
+        count=args.count,
+        long_edge=args.long_edge,
+    )
+    if args.output_dir:
+        _copy_items(result.get("items") or [], args.output_dir)
+    return result
+
+
+def _protocol_audio(args) -> dict:
+    from svaf_protocol import serve_audio
+
+    result = serve_audio(
+        args.index,
+        run_id=args.run_id,
+        spans=_protocol_spans(args.spans),
+        at=args.at,
+        window_ms=args.window_ms,
+        max_seconds=args.max_seconds,
+    )
+    if args.output_dir:
+        _copy_items(result.get("items") or [], args.output_dir)
+    return result
+
+
+def _protocol_search(args) -> dict:
+    from svaf_protocol import search_index
+
+    return search_index(args.index, args.query, at=args.at, top_k=args.top_k)
+
+
+def _protocol_record(args) -> dict:
+    from svaf_protocol import record_observations
+
+    observations = _protocol_json_arg(args.observations, "observations")
+    return record_observations(
+        args.index, run_id=args.run_id, observations=observations
+    )
+
+
+def _protocol_verify(args) -> dict:
+    from svaf_protocol import verify_recorded
+
+    return verify_recorded(args.index, run_id=args.run_id)
+
+
+def _protocol_scout_start(args) -> dict:
+    from svaf_scout import start_job
+
+    layers = _protocol_csv(args.layers) if args.layers is not None else None
+    if args.segments is None or args.segments.strip() in ("", "all"):
+        segments = "all"
+    else:
+        segments = _protocol_spans(args.segments) or []
+    budget = _protocol_json_arg(args.budget, "budget")
+    return start_job(
+        args.index,
+        mode=args.mode,
+        preset=args.preset,
+        layers=layers,
+        segments=segments,
+        budget=budget,
+    )
+
+
+def _protocol_scout_claim(args):
+    from svaf_scout import claim_segment
+
+    return claim_segment(
+        args.index,
+        args.job_id,
+        worker_id=args.worker_id,
+        perceiver=args.perceiver,
+        lease_ms=args.lease_ms,
+    )
+
+
+def _protocol_scout_finish(args) -> dict:
+    from svaf_scout import finish_segment
+
+    summary = _protocol_json_arg(args.summary, "summary")
+    return finish_segment(
+        args.index, args.job_id, args.segment_id,
+        status=args.status, summary=summary,
+    )
+
+
+def _protocol_scout_status(args) -> dict:
+    from svaf_scout import job_status
+
+    return job_status(args.index, args.job_id)
+
+
+_PROTOCOL_HANDLERS = {
+    "open": _protocol_open,
+    "map": _protocol_map,
+    "frames": _protocol_frames,
+    "audio": _protocol_audio,
+    "search": _protocol_search,
+    "record": _protocol_record,
+    "verify": _protocol_verify,
+    "scout-start": _protocol_scout_start,
+    "scout-claim": _protocol_scout_claim,
+    "scout-finish": _protocol_scout_finish,
+    "scout-status": _protocol_scout_status,
+}
+
+
+def cmd_protocol(args) -> int:
+    from svaf_protocol import BudgetExhausted, ProtocolError
+
+    try:
+        result = _PROTOCOL_HANDLERS[args.protocol_command](args)
+    except (ProtocolError, BudgetExhausted) as exc:
+        _emit({
+            "status": "error",
+            "error": str(exc),
+            "code": getattr(exc, "code", "error"),
+        }, getattr(args, "pretty", False))
+        return 2
+    _emit(result, getattr(args, "pretty", False))
+    return 0
+
+
 # ─── Argument parsing ─────────────────────────────────────────────────────────
 
 def build_parser() -> argparse.ArgumentParser:
@@ -875,6 +1097,97 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("index")
     sp.add_argument("payload")
     sp.set_defaults(func=cmd_graph_enrich_apply)
+
+    proto = sub.add_parser("protocol", help="SVAF v4 protocol and scout commands")
+    proto_sub = proto.add_subparsers(dest="protocol_command", required=True)
+
+    sp = proto_sub.add_parser("open", help="Open/create a v4 index and mint a run")
+    sp.add_argument("source")
+    sp.add_argument("--output-dir", default=None)
+    sp.add_argument("--perceiver", default="unknown")
+    sp.add_argument("--skill-version", default=None)
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("map", help="Build the dossier and serve digest images")
+    sp.add_argument("index")
+    sp.add_argument("--run-id", type=int, required=True)
+    sp.add_argument("--question", default=None)
+    sp.add_argument("--at", default=None)
+    sp.add_argument("--focus", default=None)
+    sp.add_argument("--token-budget", type=int, default=2000)
+    sp.add_argument("--preset", choices=["brief", "rich"], default="brief")
+    sp.add_argument("--images-dir", default=None)
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("frames", help="Serve point frames or contact sheets")
+    sp.add_argument("index")
+    sp.add_argument("--run-id", type=int, required=True)
+    sp.add_argument("--points", default=None)
+    sp.add_argument("--spans", default=None)
+    sp.add_argument("--mode", choices=["frames", "sheet"], default="frames")
+    sp.add_argument("--count", type=int, default=1)
+    sp.add_argument("--long-edge", type=int, default=1280)
+    sp.add_argument("--output-dir", default=None)
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("audio", help="Serve WAV clips")
+    sp.add_argument("index")
+    sp.add_argument("--run-id", type=int, required=True)
+    sp.add_argument("--spans", default=None)
+    sp.add_argument("--at", default=None)
+    sp.add_argument("--window-ms", type=int, default=5000)
+    sp.add_argument("--max-seconds", type=float, default=30.0)
+    sp.add_argument("--output-dir", default=None)
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("search", help="Search recorded claims/observations")
+    sp.add_argument("index")
+    sp.add_argument("query")
+    sp.add_argument("--at", default=None)
+    sp.add_argument("--top-k", type=int, default=10)
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("record", help="Record evidence-bound observations")
+    sp.add_argument("index")
+    sp.add_argument("--run-id", type=int, required=True)
+    sp.add_argument("--observations", required=True,
+                    help="JSON file or inline JSON list")
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("verify", help="Verify recorded observations")
+    sp.add_argument("index")
+    sp.add_argument("--run-id", type=int, default=None)
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("scout-start", help="Create a scout job")
+    sp.add_argument("index")
+    sp.add_argument("--mode", choices=["external", "runner"], default="external")
+    sp.add_argument("--preset", choices=["brief", "rich"], default="brief")
+    sp.add_argument("--layers", default=None)
+    sp.add_argument("--segments", default=None)
+    sp.add_argument("--budget", default=None, help="JSON object or file")
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("scout-claim", help="Claim the next external segment")
+    sp.add_argument("index")
+    sp.add_argument("job_id")
+    sp.add_argument("--worker-id", required=True)
+    sp.add_argument("--perceiver", default="unknown")
+    sp.add_argument("--lease-ms", type=int, default=120000)
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("scout-finish", help="Finish a claimed segment")
+    sp.add_argument("index")
+    sp.add_argument("job_id")
+    sp.add_argument("segment_id")
+    sp.add_argument("--status", choices=["done", "partial", "failed"], default="done")
+    sp.add_argument("--summary", default=None, help="JSON object or file")
+    sp.set_defaults(func=cmd_protocol)
+
+    sp = proto_sub.add_parser("scout-status", help="Show scout job status")
+    sp.add_argument("index")
+    sp.add_argument("job_id")
+    sp.set_defaults(func=cmd_protocol)
 
     return p
 

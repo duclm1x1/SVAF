@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import ImageContent, TextContent, ToolAnnotations
+from mcp.types import AudioContent, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
 _HERE = Path(__file__).resolve().parent
@@ -73,7 +73,10 @@ mcp = MCPServer(
         "a 10-30 s span; use `svaf_ingest(depth='deep')` only when a full "
         "precomputed index is needed. Use `svaf_query_video`, `svaf_answer`, "
         "`svaf_zoom_video`, `svaf_verify_video` and `svaf_coverage` for "
-        "follow-ups."
+        "follow-ups. For SVAF v4, use `svaf_open` then `svaf_map`, "
+        "`svaf_frames`/`svaf_audio`, `svaf_record` and `svaf_verify`; "
+        "coordinate external helpers with `svaf_scout_start`, "
+        "`svaf_scout_claim`, `svaf_scout_finish` and `svaf_scout_status`."
     ),
 )
 
@@ -1652,6 +1655,601 @@ async def svaf_list_cached() -> str:
 
     except Exception as e:
         return f"Error listing cached files: {e}"
+
+
+# ─── v4 protocol tools ─────────────────────────────────────────────────────────
+
+_MAP_IMAGE_FIELDS = ("evidence_id", "kind", "t_start_ms", "t_end_ms", "samples")
+_FRAME_ITEM_FIELDS = (
+    "evidence_id", "kind", "t_start_ms", "t_end_ms", "grain", "samples",
+)
+_AUDIO_ITEM_FIELDS = ("evidence_id", "kind", "t_start_ms", "t_end_ms", "grain")
+
+
+def _public_fields(item: dict, fields: tuple[str, ...]) -> dict:
+    return {key: item.get(key) for key in fields}
+
+
+def _image_content_blocks(items: list[dict]) -> list[ImageContent]:
+    blocks: list[ImageContent] = []
+    for item in items:
+        raw_path = item.get("path")
+        if not raw_path:
+            continue
+        path = Path(str(raw_path))
+        if not path.is_file():
+            continue
+        blocks.append(ImageContent(
+            type="image",
+            data=base64.b64encode(path.read_bytes()).decode("ascii"),
+            mime_type=str(item.get("mime") or "image/jpeg"),
+        ))
+    return blocks
+
+
+def _csv_parts(value: Optional[str]) -> list[str]:
+    if value is None:
+        return []
+    return [part.strip() for part in str(value).split(",") if part.strip()]
+
+
+def _parse_focus_range(value: Optional[str]) -> Optional[tuple[int, int]]:
+    from svaf_protocol import ProtocolError, parse_ts
+
+    if value is None:
+        return None
+    text = str(value).strip()
+    if "-" not in text:
+        raise ProtocolError("invalid", f"focus must be 'start-end': {value!r}")
+    left, right = text.split("-", 1)
+    return (parse_ts(left.strip()), parse_ts(right.strip()))
+
+
+def _parse_span_list(value: Optional[str]) -> Optional[list[tuple[int, int]]]:
+    from svaf_protocol import ProtocolError, parse_ts
+
+    if value is None:
+        return None
+    spans: list[tuple[int, int]] = []
+    for part in _csv_parts(value):
+        if "-" not in part:
+            raise ProtocolError("invalid", f"invalid span: {part!r}")
+        left, right = part.split("-", 1)
+        spans.append((parse_ts(left.strip()), parse_ts(right.strip())))
+    return spans
+
+
+@mcp.tool(
+    name="svaf_open",
+    annotations=ToolAnnotations(
+        title="Open SVAF v4 Index",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+)
+async def svaf_open(
+    source: Annotated[
+        str,
+        Field(min_length=1, description="Video path/URL or existing .svaf index."),
+    ],
+    output_dir: Annotated[
+        Optional[str],
+        Field(description="Directory for the .svaf index. Defaults to SVAF_DIR."),
+    ] = None,
+    perceiver: Annotated[
+        str,
+        Field(description="Name of the perceiving model/agent recorded on the run."),
+    ] = "unknown",
+    skill_version: Annotated[
+        Optional[str],
+        Field(description="Optional scout skill version."),
+    ] = None,
+) -> str:
+    """Open or create a v4 .svaf index and mint a protocol run."""
+    from svaf_protocol import open_source
+
+    result = open_source(
+        source,
+        output_dir=output_dir or str(SVAF_DIR),
+        perceiver=perceiver,
+        skill_version=skill_version,
+    )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_map",
+    annotations=ToolAnnotations(
+        title="Map SVAF v4 Index",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+    structured_output=False,
+)
+async def svaf_map(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    run_id: Annotated[
+        int,
+        Field(description="Protocol run id returned by svaf_open."),
+    ],
+    question: Annotated[
+        Optional[str],
+        Field(description="Optional question to focus the dossier."),
+    ] = None,
+    at: Annotated[
+        Optional[str],
+        Field(description="Optional timestamp: 12:35, 00:12:35.250 or ms."),
+    ] = None,
+    focus: Annotated[
+        Optional[str],
+        Field(description="Optional focus range 'start-end' (timestamps or ms)."),
+    ] = None,
+    token_budget: Annotated[
+        int,
+        Field(ge=1, description="Approximate token budget for the dossier."),
+    ] = 2000,
+    preset: Annotated[
+        Literal["brief", "rich"],
+        Field(description="Dossier preset: brief (default) or rich."),
+    ] = "brief",
+) -> Any:
+    """Return the token-budgeted dossier plus digest images for a run.
+
+    The text block lists dossier, coverage and gaps; the accompanying image
+    blocks show the overview/focus contact sheet and waveform.
+    """
+    from svaf_protocol import map_index
+
+    result = map_index(
+        index,
+        run_id=run_id,
+        question=question,
+        at=at,
+        focus=_parse_focus_range(focus),
+        token_budget=token_budget,
+        preset=preset,
+    )
+    images = result.get("images") or []
+    payload = {
+        "content": result.get("content"),
+        "dossier": result.get("dossier"),
+        "coverage": result.get("coverage"),
+        "gaps": result.get("gaps"),
+        "images": [_public_fields(img, _MAP_IMAGE_FIELDS) for img in images],
+        "preset": result.get("preset"),
+    }
+    return [
+        TextContent(type="text", text=json.dumps(payload, ensure_ascii=False)),
+        *_image_content_blocks(images),
+    ]
+
+
+@mcp.tool(
+    name="svaf_frames",
+    annotations=ToolAnnotations(
+        title="Serve SVAF v4 Frames",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+    structured_output=False,
+)
+async def svaf_frames(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    run_id: Annotated[
+        int,
+        Field(description="Protocol run id returned by svaf_open."),
+    ],
+    points: Annotated[
+        Optional[str],
+        Field(description="Comma-separated timestamps, e.g. '00:03,4500'."),
+    ] = None,
+    spans: Annotated[
+        Optional[str],
+        Field(description="Comma-separated ranges, e.g. '0-6000,6000-9000'."),
+    ] = None,
+    mode: Annotated[
+        Literal["frames", "sheet"],
+        Field(description="'frames' for point frames, 'sheet' for contact sheets."),
+    ] = "frames",
+    count: Annotated[
+        int,
+        Field(ge=1, description="Frames per span (default 1)."),
+    ] = 1,
+    long_edge: Annotated[
+        int,
+        Field(ge=1, description="Long edge in pixels for frame images."),
+    ] = 1280,
+) -> Any:
+    """Serve point frames or sampled contact sheets as image content."""
+    from svaf_protocol import serve_frames
+
+    point_list = _csv_parts(points) if points is not None else None
+    span_list = _parse_span_list(spans)
+    result = serve_frames(
+        index,
+        run_id=run_id,
+        points=point_list,
+        spans=span_list,
+        mode=mode,
+        count=count,
+        long_edge=long_edge,
+    )
+    items = result.get("items") or []
+    payload = {
+        "items": [_public_fields(item, _FRAME_ITEM_FIELDS) for item in items],
+        "mode": result.get("mode", mode),
+    }
+    return [
+        TextContent(type="text", text=json.dumps(payload, ensure_ascii=False)),
+        *_image_content_blocks(items),
+    ]
+
+
+@mcp.tool(
+    name="svaf_audio",
+    annotations=ToolAnnotations(
+        title="Serve SVAF v4 Audio",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+    structured_output=False,
+)
+async def svaf_audio(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    run_id: Annotated[
+        int,
+        Field(description="Protocol run id returned by svaf_open."),
+    ],
+    spans: Annotated[
+        Optional[str],
+        Field(description="Comma-separated ranges, e.g. '0-5000,5000-9000'."),
+    ] = None,
+    at: Annotated[
+        Optional[str],
+        Field(description="Optional center timestamp for a window."),
+    ] = None,
+    window_ms: Annotated[
+        int,
+        Field(ge=0, description="Window radius around 'at' in ms."),
+    ] = 5000,
+    max_seconds: Annotated[
+        float,
+        Field(gt=0, description="Maximum total audio seconds served."),
+    ] = 30.0,
+) -> Any:
+    """Serve 16 kHz mono WAV clips as audio content plus item metadata."""
+    from svaf_protocol import serve_audio
+
+    span_list = _parse_span_list(spans)
+    result = serve_audio(
+        index,
+        run_id=run_id,
+        spans=span_list,
+        at=at,
+        window_ms=window_ms,
+        max_seconds=max_seconds,
+    )
+    items = result.get("items") or []
+    payload = {
+        "items": [_public_fields(item, _AUDIO_ITEM_FIELDS) for item in items]
+    }
+    content: list[Any] = [TextContent(
+        type="text", text=json.dumps(payload, ensure_ascii=False)
+    )]
+    for item in items:
+        raw_path = item.get("path")
+        if not raw_path:
+            continue
+        path = Path(str(raw_path))
+        if not path.is_file():
+            continue
+        content.append(AudioContent(
+            type="audio",
+            data=base64.b64encode(path.read_bytes()).decode("ascii"),
+            mime_type=str(item.get("mime") or "audio/wav"),
+        ))
+    return content
+
+
+@mcp.tool(
+    name="svaf_search",
+    annotations=ToolAnnotations(
+        title="Search SVAF v4 Index",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_search(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    query: Annotated[
+        str,
+        Field(min_length=1, description="Search query text."),
+    ],
+    at: Annotated[
+        Optional[str],
+        Field(description="Optional timestamp bias: 12:35 or milliseconds."),
+    ] = None,
+    top_k: Annotated[
+        int,
+        Field(ge=1, le=50, description="Maximum hits to return."),
+    ] = 10,
+) -> str:
+    """Search recorded observations, claims and events in the index."""
+    from svaf_protocol import search_index
+
+    result = search_index(index, query, at=at, top_k=top_k)
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_record",
+    annotations=ToolAnnotations(
+        title="Record Perceiver Observations",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+)
+async def svaf_record(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    run_id: Annotated[
+        int,
+        Field(description="Protocol run id returned by svaf_open."),
+    ],
+    observations: Annotated[
+        list[dict],
+        Field(
+            description=(
+                "Observations citing same-run served evidence ids; each has "
+                "evidence_ids, kind, t_start_ms, t_end_ms and text/payload "
+                "(plus modality for content or layer for cover/empty notes)."
+            ),
+        ),
+    ],
+) -> str:
+    """Validate and record evidence-bound observations for a run."""
+    from svaf_protocol import record_observations
+
+    result = record_observations(
+        index, run_id=run_id, observations=observations
+    )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_verify",
+    annotations=ToolAnnotations(
+        title="Verify Recorded Observations",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_verify(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    run_id: Annotated[
+        Optional[int],
+        Field(description="Optional run id filter."),
+    ] = None,
+) -> str:
+    """Verify recorded perceiver observations and their evidence links."""
+    from svaf_protocol import verify_recorded
+
+    result = verify_recorded(index, run_id=run_id)
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_scout_start",
+    annotations=ToolAnnotations(
+        title="Start SVAF v4 Scout Job",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+)
+async def svaf_scout_start(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    mode: Annotated[
+        Literal["external", "runner"],
+        Field(description="Scout mode: external (helpers) or runner."),
+    ] = "external",
+    preset: Annotated[
+        Literal["brief", "rich"],
+        Field(description="Dossier preset for claimed segments."),
+    ] = "brief",
+    layers: Annotated[
+        Optional[str],
+        Field(description="Comma-separated layers, e.g. 'visual,audio,text'."),
+    ] = None,
+    segments: Annotated[
+        Optional[str],
+        Field(description="'all' or comma-separated 'start-end' spans."),
+    ] = None,
+    budget: Annotated[
+        Optional[dict],
+        Field(description="Optional budget override {job: {...}, segment: {...}}."),
+    ] = None,
+) -> str:
+    """Create a persistent v4 scout job and return its planned segments."""
+    from svaf_scout import start_job
+
+    layer_list = _csv_parts(layers) if layers is not None else None
+    if segments is None or segments.strip() in ("", "all"):
+        planned_segments: Any = "all"
+    else:
+        planned_segments = _parse_span_list(segments) or []
+    result = start_job(
+        index,
+        mode=mode,
+        preset=preset,
+        layers=layer_list,
+        segments=planned_segments,
+        budget=budget,
+    )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_scout_claim",
+    annotations=ToolAnnotations(
+        title="Claim SVAF v4 Scout Segment",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+    structured_output=False,
+)
+async def svaf_scout_claim(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    job_id: Annotated[
+        str,
+        Field(min_length=1, description="Scout job id."),
+    ],
+    worker_id: Annotated[
+        str,
+        Field(min_length=1, description="Worker/helper identifier."),
+    ],
+    perceiver: Annotated[
+        str,
+        Field(description="Name of the perceiving model/agent."),
+    ] = "unknown",
+    lease_ms: Annotated[
+        int,
+        Field(ge=1, description="Lease duration in milliseconds."),
+    ] = 120000,
+) -> Any:
+    """Claim the next external scout segment and return its focus map."""
+    from svaf_scout import claim_segment
+
+    result = claim_segment(
+        index,
+        job_id,
+        worker_id=worker_id,
+        perceiver=perceiver,
+        lease_ms=lease_ms,
+    )
+    if result is None:
+        return [TextContent(type="text", text="null")]
+    segment_map = result.get("segment_map") or {}
+    images = segment_map.get("images") or []
+    public_map = {
+        key: value for key, value in segment_map.items() if key != "images"
+    }
+    public_map["images"] = [
+        _public_fields(img, _MAP_IMAGE_FIELDS) for img in images
+    ]
+    payload = {**result, "segment_map": public_map}
+    return [
+        TextContent(type="text", text=json.dumps(payload, ensure_ascii=False)),
+        *_image_content_blocks(images),
+    ]
+
+
+@mcp.tool(
+    name="svaf_scout_finish",
+    annotations=ToolAnnotations(
+        title="Finish SVAF v4 Scout Segment",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+)
+async def svaf_scout_finish(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    job_id: Annotated[
+        str,
+        Field(min_length=1, description="Scout job id."),
+    ],
+    segment_id: Annotated[
+        str,
+        Field(min_length=1, description="Scout segment id."),
+    ],
+    status: Annotated[
+        Literal["done", "partial", "failed"],
+        Field(description="Segment outcome; done is coerced to partial on gaps."),
+    ] = "done",
+    summary: Annotated[
+        Optional[dict],
+        Field(description="Optional JSON summary for the segment."),
+    ] = None,
+) -> str:
+    """Finish one scout segment and update the job status."""
+    from svaf_scout import finish_segment
+
+    result = finish_segment(
+        index, job_id, segment_id, status=status, summary=summary
+    )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_scout_status",
+    annotations=ToolAnnotations(
+        title="SVAF v4 Scout Job Status",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def svaf_scout_status(
+    index: Annotated[
+        str,
+        Field(min_length=1, description="Path to a .svaf index."),
+    ],
+    job_id: Annotated[
+        str,
+        Field(min_length=1, description="Scout job id."),
+    ],
+) -> str:
+    """Return scout job status, segments, progress and coverage."""
+    from svaf_scout import job_status
+
+    result = job_status(index, job_id)
+    return json.dumps(result, ensure_ascii=False)
 
 
 # ─── Entry point ───────────────────────────────────────────────────────────────
