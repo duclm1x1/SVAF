@@ -213,6 +213,15 @@ def test_build_dossier_known_focus_rich_and_budget(tmp_path):
             time_precision="range",
             evidence=[svaf_protocol_evidence_ref()],
         )
+        store.add_observation(
+            None, media_id=store.media_id, run_id=run,
+            raw_t_start_ms=7500, raw_t_end_ms=7600, modality="speech",
+            kind="word", payload={"text": "later words"},
+            confidence=0.6, confidence_kind="model_score",
+            extractor="local_asr", extractor_version="1",
+            time_precision="range",
+            evidence=[svaf_protocol_evidence_ref(7500, 7600, 7550)],
+        )
         store.add_claim(
             text="A red zeppelin floats", t_start_ms=1000, t_end_ms=2000,
             confidence=0.7, confidence_kind="model_score",
@@ -227,7 +236,7 @@ def test_build_dossier_known_focus_rich_and_budget(tmp_path):
             "Intro", "shots:", "cuts/min", "signals:", "black=", "freeze=",
             "silence=", "loudness=", "text:", "subtitles=",
             "local_transcript=not_run", "coverage:", "visual", "audio",
-            "known:", "claims=1", "observations=3", f"obs#{obs_id}",
+            "known:", "claims=1", "observations=4", f"obs#{obs_id}",
             "a red zeppelin", "A red zeppelin floats", "[visual]",
             "question: what floats?", "at:", "next:", "svaf_frames",
             "svaf_audio", "svaf_record", "preset: brief",
@@ -246,18 +255,25 @@ def test_build_dossier_known_focus_rich_and_budget(tmp_path):
         assert "hello" in rich["content"]
         assert "transcript" in rich["content"].lower()
 
+        rich_focus = build_dossier(
+            store, focus=(0, 3000), token_budget=3000, preset="rich"
+        )
+        assert "hello" in rich_focus["content"]
+        assert "later words" not in rich_focus["content"]
+        assert "transcript" in rich_focus["content"].lower()
+
         small = build_dossier(store, token_budget=50)
         assert len(small["content"]) <= 200
     finally:
         store.close()
 
 
-def svaf_protocol_evidence_ref():
+def svaf_protocol_evidence_ref(start_ms=1500, end_ms=2000, frame_ms=1600):
     from svaf_store import EvidenceRef
 
     return EvidenceRef(
-        modality="speech", t_start_ms=1500, t_end_ms=2000,
-        frame_ms=1600, params={"text": "hello"},
+        modality="speech", t_start_ms=start_ms, t_end_ms=end_ms,
+        frame_ms=frame_ms, params={"text": "hello"},
     )
 
 
@@ -303,6 +319,33 @@ def test_open_source_reuses_index_and_mints_runs(tmp_path, sample_video):
     with pytest.raises(ProtocolError) as exc:
         open_source(str(tmp_path / "nope.svaf"))
     assert exc.value.code == "not_found"
+
+
+@needs_ffmpeg
+def test_open_source_run_id_reuses_existing_and_mints_unknown(
+    tmp_path, sample_video
+):
+    first = _open(tmp_path, sample_video, perceiver="m1")
+    reused = _open(
+        tmp_path, sample_video, run_id=first["run_id"], perceiver="other"
+    )
+    assert reused["run_id"] == first["run_id"]
+    assert reused["perceiver"] == "m1"
+    fresh = _open(
+        tmp_path, sample_video, run_id=999_999, perceiver="m2"
+    )
+    assert fresh["run_id"] not in (first["run_id"], reused["run_id"])
+    assert fresh["perceiver"] == "m2"
+    fresh_index = _open(
+        tmp_path, first["index"], run_id=999_999, perceiver="m3"
+    )
+    assert fresh_index["run_id"] not in (
+        first["run_id"], reused["run_id"], fresh["run_id"]
+    )
+    for bad in ("not-an-int", 1.5, True):
+        with pytest.raises(ProtocolError) as exc:
+            _open(tmp_path, sample_video, run_id=bad)
+        assert exc.value.code == "invalid"
 
 
 @needs_ffmpeg
@@ -383,5 +426,69 @@ def test_map_charges_scout_media_budget(tmp_path):
     try:
         usage = store.scout_get_job(roomy)["stats"]["usage"]
         assert usage == {"media_items": 2}
+    finally:
+        store.close()
+
+
+@needs_ffmpeg
+def test_map_focus_budget_matches_served_items(tmp_path):
+    gen = tmp_path / "gen"; generate(gen, duration_ms=9000)
+    r = _open(tmp_path, gen / "synthetic.mp4", perceiver="m1")
+    store = SVAFStore.open(Path(r["index"]))
+    try:
+        job = store.scout_create_job(
+            mode="external", preset="brief", layers=["visual"],
+            granularity={"visual": "shots@1"}, plan={},
+            budget={"job": {"media_items": 5}, "segment": {}},
+        )
+        store.scout_add_segments(job, [(0, 3000)])
+        claim = store.scout_claim_segment(
+            job, worker_id="w1", mode="external", perceiver="m1"
+        )
+        assert claim is not None
+    finally:
+        store.close()
+    out = svaf_protocol.map_index(
+        r["index"], run_id=claim["run_id"], focus=(0, 3000)
+    )
+    assert out["images"]
+    store = SVAFStore.open(Path(r["index"]))
+    try:
+        served = store.served_evidence_for_run(claim["run_id"])
+        usage = store.scout_get_job(job)["stats"]["usage"]
+        assert len(served) == len(out["images"])
+        assert usage == {"media_items": len(out["images"])}
+    finally:
+        store.close()
+
+
+def test_map_focus_no_media_produced_charges_nothing(tmp_path, monkeypatch):
+    index = tmp_path / "nomedia.svaf"
+    store = SVAFStore.create(index, source_path="x.mp4", duration_ms=9000)
+    try:
+        store.set_meta("digest_json", json.dumps(_minimal_digest()))
+        job = store.scout_create_job(
+            mode="external", preset="brief", layers=["visual"],
+            granularity={"visual": "shots@1"}, plan={},
+            budget={"job": {"media_items": 1}, "segment": {}},
+        )
+        store.scout_add_segments(job, [(0, 3000)])
+        claim = store.scout_claim_segment(
+            job, worker_id="w1", mode="external", perceiver="m1"
+        )
+        assert claim is not None
+    finally:
+        store.close()
+    monkeypatch.setattr(
+        svaf_protocol, "build_overview_sheet", lambda *a, **k: []
+    )
+    out = svaf_protocol.map_index(
+        index, run_id=claim["run_id"], focus=(0, 3000)
+    )
+    assert out["images"] == []
+    store = SVAFStore.open(index)
+    try:
+        assert store.served_evidence_for_run(claim["run_id"]) == []
+        assert store.scout_get_job(job)["stats"]["usage"] == {}
     finally:
         store.close()

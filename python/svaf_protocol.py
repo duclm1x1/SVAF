@@ -115,6 +115,16 @@ def _load_digest(store: SVAFStore) -> dict:
     return digest if isinstance(digest, dict) else {}
 
 
+def _normalize_run_id(run_id: object) -> int:
+    if isinstance(run_id, bool):
+        raise ProtocolError("invalid", f"invalid run_id: {run_id!r}")
+    if isinstance(run_id, int):
+        return run_id
+    if isinstance(run_id, str) and run_id.strip().lstrip("-").isdigit():
+        return int(run_id)
+    raise ProtocolError("invalid", f"invalid run_id: {run_id!r}")
+
+
 def _ensure_run(
     store: SVAFStore,
     *,
@@ -123,13 +133,13 @@ def _ensure_run(
     skill_version: str | None,
 ) -> tuple[int, str]:
     if run_id is not None:
+        target = _normalize_run_id(run_id)
         try:
-            config = store.get_run_config(int(run_id))
-        except StoreError as exc:
-            raise ProtocolError(
-                "not_found", f"unknown run {run_id}: {exc}"
-            ) from exc
-        return int(run_id), str(config.get("perceiver", perceiver))
+            config = store.get_run_config(target)
+        except StoreError:
+            pass  # unknown/stale id: mint a fresh run below
+        else:
+            return target, str(config.get("perceiver", perceiver))
     run = store.create_run(
         profile="protocol",
         config={
@@ -144,8 +154,9 @@ def _ensure_run(
 
 
 def _require_run(store: SVAFStore, run_id: int) -> None:
+    target = _normalize_run_id(run_id)
     try:
-        store.get_run_config(int(run_id))
+        store.get_run_config(target)
     except StoreError as exc:
         raise ProtocolError(
             "not_found", f"unknown run {run_id}: {exc}"
@@ -892,6 +903,13 @@ def build_dossier(
 
     if preset == "rich":
         speech_obs = store.observations(modality="speech", limit=1000)
+        if focus_range is not None:
+            speech_obs = [
+                o for o in speech_obs
+                if _overlaps(
+                    int(o["t_start_ms"]), int(o["t_end_ms"]), focus_range
+                )
+            ]
         words = [_obs_text(o) for o in speech_obs if _obs_text(o)]
         if words:
             lines.append("transcript: " + " ".join(words)[:8000])
@@ -1073,9 +1091,6 @@ def map_index(
                 if duration > 0 else []
             )
             slices = _page_slices(times)
-            expected = len(slices) + (1 if waveform_ok else 0)
-            if expected:
-                _charge_media(store, run_id, media_items=expected)
             pages = _focus_pages(
                 store, times, slices, artifact_dir, f"focus_{a}_{b}"
             )
@@ -1091,9 +1106,6 @@ def map_index(
             sheet_paths = [p for p in sheet_paths if p.is_file()]
             times = overview_times(shots, duration) if duration > 0 else []
             slices = _page_slices(times)
-            expected = len(sheet_paths) + (1 if waveform_ok else 0)
-            if expected:
-                _charge_media(store, run_id, media_items=expected)
             for idx, path in enumerate(sheet_paths):
                 page_samples = slices[idx] if idx < len(slices) else []
                 selected.append(
@@ -1112,6 +1124,9 @@ def map_index(
                 "mime": "image/png",
                 "role": "waveform",
             })
+
+        if selected:
+            _charge_media(store, run_id, media_items=len(selected))
 
         images: list[dict] = []
         for entry in selected:
