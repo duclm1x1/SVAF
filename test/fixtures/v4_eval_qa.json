@@ -1,0 +1,37 @@
+{
+  "independent": false,
+  "note": "seed fixture only; questions were written from a description of the 9 s fixture (on-screen SCENE ONE/TWO/THREE, three shots, no audio), not by an independent author and not verified against a model run. Human-authored independent questions (see docs/EVAL-v4.md) are required before claiming accuracy targets.",
+  "video": "test/fixtures/svaf_test.mp4",
+  "items": [
+    {
+      "question": "What text is shown on screen in the first scene?",
+      "expected_terms": ["scene one", "scene 1"],
+      "layer": "text",
+      "genre": "synthetic"
+    },
+    {
+      "question": "Which on-screen title appears in the second scene?",
+      "expected_terms": ["scene two", "scene 2"],
+      "layer": "text",
+      "genre": "synthetic"
+    },
+    {
+      "question": "What text is shown on screen in the last scene?",
+      "expected_terms": ["scene three", "scene 3"],
+      "layer": "text",
+      "genre": "synthetic"
+    },
+    {
+      "question": "How many distinct shots or scenes does the video have?",
+      "expected_terms": ["three", "3"],
+      "layer": "visual",
+      "genre": "synthetic"
+    },
+    {
+      "question": "Does the video have an audio track with sound or speech?",
+      "expected_terms": ["no audio", "silent", "silence", "no sound", "no speech"],
+      "layer": "audio",
+      "genre": "synthetic"
+    }
+  ]
+}
