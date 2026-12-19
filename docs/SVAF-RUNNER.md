@@ -22,7 +22,8 @@ systems share the `.svaf` index. System B is opt-in.
 ## Configuration
 
 Without the three required variables, every runner function raises
-`ModelError`/`RunnerConfigError` before any HTTP request is made.
+`ModelError` or `RunnerConfigError` (a subclass of `RunnerError`, the base
+class for runner errors) before any HTTP request is made.
 
 | Variable | Required | Meaning |
 |---|---|---|
@@ -137,8 +138,11 @@ Response (200, abridged):
 }
 ```
 
-`gaps` is `{layer: [[start_ms, end_ms], ...]}`. Claims must not overlap gaps;
-the scorer in [`EVAL-v4.md`](EVAL-v4.md) counts violations.
+`gaps` is `{layer: [[start_ms, end_ms], ...]}`. In the example above the visual
+claim is not in an audio gap, so it is not a coverage violation for a visual
+question. The scorer in [`EVAL-v4.md`](EVAL-v4.md) checks a claim against the
+gaps of the item's layer, or against gaps in every layer when the item has no
+layer.
 
 ### `POST /v1/scout`
 

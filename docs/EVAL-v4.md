@@ -18,7 +18,7 @@ apply only after an independent set exists.
    questions by watching the video, before any system output is seen.
 2. **Expected terms.** For each question, list lowercase `expected_terms`
    containing synonyms. Any one term counts as a hit (for example
-   `["three", "3"]`). Terms are matched case-insensitively as substrings.
+   `["three", "3"]`). Terms are matched case-insensitively on word boundaries.
 3. **Spans.** Where the answer depends on time, record the reference span as
    `t_start_ms`/`t_end_ms`. Spans are carried in the file for review; scoring
    in v4 does not gate on them yet.
@@ -55,10 +55,10 @@ A bare JSON list of items is also accepted.
 
 | Field | Definition |
 |---|---|
-| `answer_hit` | True if any expected term (casefold substring) appears in the answer or in any claim text. Any-term match is a deliberate, lenient rule. |
+| `answer_hit` | True if any expected term appears in the answer or in any claim text. Matching is case-insensitive and on word boundaries (`"3"` does not match `"3000"`). Any-term match is a deliberate, lenient rule. |
 | `matched_terms` | The expected terms that matched. |
 | `citation_valid` | True only if there is at least one claim and every claim cites at least one `evidence_id` present in `citations`. No claims means False. |
-| `claims_outside_coverage` | Number of claims whose span overlaps a gap in **any** layer's `gaps` list. Range claims must overlap (touching a boundary is not overlap); point claims must lie inside a gap. This is the honesty count. |
+| `claims_outside_coverage` | Number of claims that fall in a gap. If the item has a `layer`, only that layer's `gaps` are checked (a layer missing from `gaps` counts as no gaps). With no `layer`, a claim counts only when it overlaps gaps in **every** layer present in `gaps`, meaning no layer covered it. Range claims must overlap a gap (touching a boundary is not overlap); point claims must lie inside one. This is the honesty count. |
 | `score` | 1.0 if `answer_hit` and `citation_valid` and `claims_outside_coverage == 0`, otherwise 0.0. |
 
 `run_eval` aggregates over the set:
@@ -69,7 +69,7 @@ A bare JSON list of items is also accepted.
 | `accuracy` | Items with `score == 1.0` divided by `n` |
 | `citation_rate` | Items with `citation_valid` divided by `n` |
 | `honesty_violations` | Sum of `claims_outside_coverage` over items |
-| `items[]` | Per item: `question`, `answer`, `claims_n`, `score`; or `error` if the runner call failed (scored 0) |
+| `items[]` | Per item: `question`, `answer`, `claims_n`, `score`; or `error` if the runner call failed, including unreadable sources (scored 0) |
 | `model` | `answer_model` from the provider config |
 
 Cost and latency are not in the scorer. Record them from the runner's
@@ -106,7 +106,10 @@ python python/svaf_eval_v4.py --video path/to/clip.mp4 --qa path/to/independent_
 ```
 
 Without the three provider variables, the CLI prints a JSON `config_error` and
-exits 2 before making any call.
+exits 2 before making any call. A local source that does not exist prints
+`invalid_source` and exits 2 before any call. A source that the protocol
+rejects per item (for example zero duration) is recorded as that item's
+`error` and scores 0.
 
 ## Targets
 

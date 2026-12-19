@@ -10,14 +10,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
+import svaf_protocol
 import svaf_runner
 
 
 def _casefold(text) -> str:
     return str(text or "").casefold()
+
+
+def _term_in(term, text: str) -> bool:
+    pattern = rf"(?<!\w){re.escape(_casefold(term))}(?!\w)"
+    return re.search(pattern, text) is not None
 
 
 def _claim_ids(claim: dict) -> list[str]:
@@ -31,42 +38,58 @@ def _overlaps(start: int, end: int, gap_start: int, gap_end: int) -> bool:
     return start < gap_end and gap_start < end
 
 
-def _gap_spans(gaps) -> list[tuple[int, int]]:
-    """Flatten gaps from any layer; accepts ``{layer: [[a, b], ...]}`` or a list."""
-    spans: list[tuple[int, int]] = []
+def _layer_gaps(gaps) -> dict[str, list[tuple[int, int]]]:
+    """Normalize gaps to ``{layer: [(start, end), ...]}``.
+
+    Accepts the ``read_video`` shape ``{layer: [[a, b], ...]}``. A bare list of
+    spans is treated as one layer named ``""``.
+    """
     if isinstance(gaps, dict):
-        values = [entry for entries in gaps.values() for entry in (entries or [])]
+        raw = gaps
     else:
-        values = list(gaps or [])
-    for entry in values:
-        if isinstance(entry, dict):
-            start, end = entry.get("start", entry.get("t_start_ms")), entry.get(
-                "end", entry.get("t_end_ms")
-            )
-        elif isinstance(entry, (list, tuple)) and len(entry) == 2:
-            start, end = entry
-        else:
-            continue
-        if start is None or end is None:
-            continue
-        spans.append((int(start), int(end)))
-    return spans
+        raw = {"": list(gaps or [])}
+    layers: dict[str, list[tuple[int, int]]] = {}
+    for layer, entries in raw.items():
+        spans: list[tuple[int, int]] = []
+        for entry in entries or []:
+            if isinstance(entry, dict):
+                start = entry.get("start", entry.get("t_start_ms"))
+                end = entry.get("end", entry.get("t_end_ms"))
+            elif isinstance(entry, (list, tuple)) and len(entry) == 2:
+                start, end = entry
+            else:
+                continue
+            if start is None or end is None:
+                continue
+            spans.append((int(start), int(end)))
+        layers[str(layer)] = spans
+    return layers
+
+
+def _claim_in_gaps(claim: dict, spans: list[tuple[int, int]]) -> bool:
+    start = int(claim.get("t_start_ms") or 0)
+    end = int(claim.get("t_end_ms") or 0)
+    return any(_overlaps(start, end, gs, ge) for gs, ge in spans)
 
 
 def score_answer(result: dict, item: dict) -> dict:
     """Score one answer.
 
-    - ``answer_hit``: any expected term (casefold substring) appears in the
-      answer or in any claim text.
+    - ``answer_hit``: any expected term appears in the answer or in any claim
+      text. Matching is case-insensitive and on word boundaries, so ``"3"``
+      does not match ``"3000"``.
     - ``citation_valid``: there is at least one claim, and every claim cites at
       least one evidence id that appears in ``result["citations"]``.
-    - ``claims_outside_coverage``: claims whose span overlaps any gap span in
-      ``result["gaps"]``, across all layers. Point claims count when inside a
-      gap; range claims count when they overlap a gap (touching is not overlap).
+    - ``claims_outside_coverage``: claims that fall in a gap. If the item has a
+      ``layer`` it is checked against that layer's gaps only (a missing layer
+      counts as no gaps). With no ``layer``, a claim counts only when it
+      overlaps gaps in every layer present in ``result["gaps"]``, i.e. no layer
+      covered it. Point claims count when inside a gap; range claims count when
+      they overlap a gap (touching a boundary is not overlap).
     - ``score``: 1.0 only when all three hold, otherwise 0.0.
 
-    ``t_start_ms``/``t_end_ms``/``layer``/``genre`` on the item are carried
-    through for the human-authored protocol but do not gate this score.
+    ``t_start_ms``/``t_end_ms``/``genre`` on the item are carried through for
+    the human-authored protocol but do not gate this score.
     """
     answer = result.get("answer") or ""
     claims = [claim for claim in (result.get("claims") or []) if isinstance(claim, dict)]
@@ -74,7 +97,7 @@ def score_answer(result: dict, item: dict) -> dict:
     matched = [
         term
         for term in item.get("expected_terms") or []
-        if any(_casefold(term) in text for text in haystacks)
+        if any(_term_in(term, text) for text in haystacks)
     ]
     answer_hit = bool(matched)
 
@@ -88,12 +111,17 @@ def score_answer(result: dict, item: dict) -> dict:
         for claim in claims
     )
 
-    gap_spans = _gap_spans(result.get("gaps"))
+    layer_gaps = _layer_gaps(result.get("gaps"))
+    layer = item.get("layer")
     outside = 0
     for claim in claims:
-        start = int(claim.get("t_start_ms") or 0)
-        end = int(claim.get("t_end_ms") or 0)
-        if any(_overlaps(start, end, gs, ge) for gs, ge in gap_spans):
+        if layer:
+            counted = _claim_in_gaps(claim, layer_gaps.get(str(layer), []))
+        else:
+            counted = bool(layer_gaps) and all(
+                _claim_in_gaps(claim, spans) for spans in layer_gaps.values()
+            )
+        if counted:
             outside += 1
 
     passed = answer_hit and citation_valid and outside == 0
@@ -146,8 +174,9 @@ def run_eval(
 ) -> dict:
     """Ask every question through the runner and score the answers.
 
-    A question that raises a runner or model error is recorded with ``error``
-    and scores 0; the remaining questions still run.
+    A question that raises a runner, model or protocol error (for example an
+    unreadable source) is recorded with ``error`` and scores 0; the remaining
+    questions still run.
     """
     entries: list[dict] = []
     for item in qa:
@@ -161,7 +190,11 @@ def run_eval(
                 client=client,
                 budget=budget,
             )
-        except (svaf_runner.RunnerError, svaf_runner.ModelError) as exc:
+        except (
+            svaf_runner.RunnerError,
+            svaf_runner.ModelError,
+            svaf_protocol.ProtocolError,
+        ) as exc:
             entries.append(_error_entry(item, exc))
             continue
         score = score_answer(result, item)
@@ -214,13 +247,28 @@ def main(argv: list[str] | None = None) -> int:
         }, ensure_ascii=False, indent=2))
         return 2
 
-    result = run_eval(
-        args.video,
-        qa,
-        output_dir=args.output_dir,
-        model_config=config,
-        preset=args.preset,
-    )
+    is_url = re.match(r"https?://", args.video) is not None
+    if not is_url and not Path(args.video).is_file():
+        print(json.dumps({
+            "status": "error",
+            "error": f"source not found: {args.video}",
+            "code": "invalid_source",
+        }, ensure_ascii=False, indent=2))
+        return 2
+
+    try:
+        result = run_eval(
+            args.video,
+            qa,
+            output_dir=args.output_dir,
+            model_config=config,
+            preset=args.preset,
+        )
+    except svaf_protocol.ProtocolError as exc:
+        print(json.dumps({
+            "status": "error", "error": str(exc), "code": "invalid_source",
+        }, ensure_ascii=False, indent=2))
+        return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

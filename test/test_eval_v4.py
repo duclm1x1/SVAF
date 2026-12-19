@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import svaf_eval_v4
+import svaf_protocol
 import svaf_runner
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,9 +101,65 @@ def test_claim_overlapping_gap_is_honesty_violation():
         citations=[_cite("ev1", 1000, 1000)],
         gaps={"visual": [[2000, 4000]], "audio": []},
     )
-    score = svaf_eval_v4.score_answer(result, ITEM)
-    assert score["claims_outside_coverage"] >= 1
+    item = {**ITEM, "layer": "visual"}
+    score = svaf_eval_v4.score_answer(result, item)
+    assert score["claims_outside_coverage"] == 1
     assert score["score"] == 0.0
+
+
+def test_visual_claim_inside_audio_only_gap_is_not_counted():
+    result = _result(
+        "SCENE ONE",
+        claims=[_claim("SCENE ONE", 0, 2000, ["ev1"])],
+        citations=[_cite("ev1", 1000, 1000)],
+        gaps={"visual": [], "audio": [[0, 9000]]},
+    )
+    item = {**ITEM, "layer": "visual"}
+    score = svaf_eval_v4.score_answer(result, item)
+    assert score["claims_outside_coverage"] == 0
+    assert score["score"] == 1.0
+
+
+def test_visual_claim_inside_visual_gap_is_counted():
+    result = _result(
+        "SCENE ONE",
+        claims=[_claim("SCENE ONE", 0, 2000, ["ev1"])],
+        citations=[_cite("ev1", 1000, 1000)],
+        gaps={"visual": [[0, 9000]], "audio": []},
+    )
+    item = {**ITEM, "layer": "visual"}
+    assert svaf_eval_v4.score_answer(result, item)["claims_outside_coverage"] == 1
+
+
+def test_no_layer_item_with_only_audio_gap_is_not_counted():
+    result = _result(
+        "SCENE ONE",
+        claims=[_claim("SCENE ONE", 0, 2000, ["ev1"])],
+        citations=[_cite("ev1", 1000, 1000)],
+        gaps={"visual": [], "audio": [[0, 9000]]},
+    )
+    assert svaf_eval_v4.score_answer(result, ITEM)["claims_outside_coverage"] == 0
+
+
+def test_no_layer_item_with_gaps_in_every_layer_is_counted():
+    result = _result(
+        "SCENE ONE",
+        claims=[_claim("SCENE ONE", 0, 2000, ["ev1"])],
+        citations=[_cite("ev1", 1000, 1000)],
+        gaps={"visual": [[0, 9000]], "audio": [[0, 9000]]},
+    )
+    assert svaf_eval_v4.score_answer(result, ITEM)["claims_outside_coverage"] == 1
+
+
+def test_missing_layer_in_gaps_counts_as_no_gaps():
+    result = _result(
+        "SCENE ONE",
+        claims=[_claim("SCENE ONE", 0, 2000, ["ev1"])],
+        citations=[_cite("ev1", 1000, 1000)],
+        gaps={"visual": [[0, 9000]]},
+    )
+    item = {**ITEM, "layer": "speech"}
+    assert svaf_eval_v4.score_answer(result, item)["claims_outside_coverage"] == 0
 
 
 def test_claim_touching_gap_boundary_is_not_a_violation():
@@ -112,7 +169,8 @@ def test_claim_touching_gap_boundary_is_not_a_violation():
         citations=[_cite("ev1", 1000, 1000)],
         gaps={"visual": [[2000, 4000]], "audio": []},
     )
-    assert svaf_eval_v4.score_answer(result, ITEM)["claims_outside_coverage"] == 0
+    item = {**ITEM, "layer": "visual"}
+    assert svaf_eval_v4.score_answer(result, item)["claims_outside_coverage"] == 0
 
 
 def test_point_claim_inside_gap_counts_as_violation():
@@ -122,7 +180,31 @@ def test_point_claim_inside_gap_counts_as_violation():
         citations=[_cite("ev1", 3000, 3000)],
         gaps={"visual": [[2000, 4000]], "audio": []},
     )
-    assert svaf_eval_v4.score_answer(result, ITEM)["claims_outside_coverage"] == 1
+    item = {**ITEM, "layer": "visual"}
+    assert svaf_eval_v4.score_answer(result, item)["claims_outside_coverage"] == 1
+
+
+def test_term_match_uses_word_boundaries():
+    item = {"question": "How many?", "expected_terms": ["3"]}
+    result = _result(
+        "The total is 3000 units.",
+        claims=[_claim("3000 units", 0, 1000, ["ev1"])],
+        citations=[_cite("ev1", 500, 500)],
+    )
+    score = svaf_eval_v4.score_answer(result, item)
+    assert score["answer_hit"] is False
+    assert score["matched_terms"] == []
+    assert score["score"] == 0.0
+
+
+def test_term_match_accepts_punctuation_boundaries():
+    item = {"question": "How many?", "expected_terms": ["3"]}
+    result = _result(
+        "There are 3.",
+        claims=[_claim("3, as shown", 0, 1000, ["ev1"])],
+        citations=[_cite("ev1", 500, 500)],
+    )
+    assert svaf_eval_v4.score_answer(result, item)["matched_terms"] == ["3"]
 
 
 def test_term_match_is_case_insensitive_in_claim_text():
@@ -168,7 +250,8 @@ def test_run_eval_aggregates_accuracy_citations_and_honesty(monkeypatch):
     monkeypatch.setattr(svaf_runner, "read_video", _fake_read_video)
     qa = [
         ITEM,
-        {"question": "How many scenes?", "expected_terms": ["three"]},
+        {"question": "How many scenes?", "expected_terms": ["three"],
+         "layer": "visual"},
     ]
     report = svaf_eval_v4.run_eval(
         VIDEO,
@@ -201,6 +284,35 @@ def test_run_eval_records_per_item_errors_and_continues(monkeypatch):
     assert report["items"][0]["score"]["score"] == 0.0
     assert report["items"][1]["score"]["score"] == 1.0
     assert report["accuracy"] == 0.5
+
+
+def test_run_eval_records_protocol_error_and_continues(monkeypatch):
+    def bad_source(source, *, question=None, **kwargs):
+        if question == "boom":
+            raise svaf_protocol.ProtocolError("invalid", "media has no duration")
+        return _fake_read_video(source, question=question)
+
+    monkeypatch.setattr(svaf_runner, "read_video", bad_source)
+    qa = [{"question": "boom", "expected_terms": ["x"]}, ITEM]
+    report = svaf_eval_v4.run_eval(VIDEO, qa)
+    assert report["items"][0]["error"] == "media has no duration"
+    assert report["items"][0]["score"]["score"] == 0.0
+    assert report["items"][1]["score"]["score"] == 1.0
+
+
+def test_cli_rejects_missing_source_as_invalid_source(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(
+        svaf_runner,
+        "provider_config",
+        lambda: {"base_url": "x", "api_key": "y", "model": "m",
+                 "scout_model": "m", "answer_model": "m"},
+    )
+    code = svaf_eval_v4.main(
+        ["--video", str(tmp_path / "missing.mp4"), "--qa", str(QA_FIXTURE)]
+    )
+    assert code == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["code"] == "invalid_source"
 
 
 def test_fixture_is_seed_and_not_independent():
