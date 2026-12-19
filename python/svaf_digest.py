@@ -408,8 +408,13 @@ def build_overview_sheet(
     thumb_w: int = 192,
     max_pages: int = 2,
     name: str = "overview",
-) -> list[str]:
-    """Compose timestamped contact sheet JPEGs, one per page."""
+    return_samples: bool = False,
+) -> list[str] | tuple[list[str], list[list[int]]]:
+    """Compose timestamped contact sheet JPEGs, one per page.
+
+    With ``return_samples=True`` returns ``(pages, samples_per_page)`` where
+    each samples list holds only the timestamps actually rendered on that page.
+    """
     output_dir = Path(out_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     cols = max(1, int(cols))
@@ -418,7 +423,7 @@ def build_overview_sheet(
     cell_h = max(9, int(round(cell_w * 9 / 16)))
     per_page = cols * cols
     if max_pages == 0 or not timestamps_ms:
-        return []
+        return ([], []) if return_samples else []
 
     times: list[int] = []
     seen: set[int] = set()
@@ -432,6 +437,7 @@ def build_overview_sheet(
             break
 
     pages: list[str] = []
+    rendered_pages: list[list[int]] = []
     for offset in range(0, len(times), per_page):
         if len(pages) >= max_pages:
             break
@@ -462,6 +468,9 @@ def build_overview_sheet(
         if not ok:
             raise ExtractorUnavailable(f"failed to write overview sheet: {page_path}")
         pages.append(str(page_path))
+        rendered_pages.append([int(t_ms) for t_ms, _ in ordered])
+    if return_samples:
+        return pages, rendered_pages
     return pages
 
 

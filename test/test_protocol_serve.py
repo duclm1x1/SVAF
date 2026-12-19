@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 
@@ -118,6 +119,81 @@ def test_serve_frames_clamps_and_validates_caps(tmp_path, sample_video):
     with pytest.raises(ProtocolError) as exc:
         svaf_protocol.serve_frames(r["index"], run_id=999_999, points=[1000])
     assert exc.value.code == "not_found"
+
+
+@needs_ffmpeg
+def test_serve_frames_sheet_registers_only_rendered_samples(
+    tmp_path, sample_video
+):
+    r = _open(tmp_path, sample_video, perceiver="m1")
+    out = svaf_protocol.serve_frames(
+        r["index"], run_id=r["run_id"], points=[3000, 8999], mode="sheet"
+    )
+    assert len(out["items"]) == 1
+    item = out["items"][0]
+    assert item["samples"] == [3000]
+    assert (item["t_start_ms"], item["t_end_ms"]) == (3000, 3000)
+    assert Path(item["path"]).is_file()
+    assert Path(item["path"]).name == "sheet_3000_3000_1.jpg"
+    store = SVAFStore.open(Path(r["index"]))
+    try:
+        served = store.served_evidence_for_run(r["run_id"])
+        assert len(served) == 1
+        assert served[0]["samples"] == [3000]
+        assert (served[0]["t_start_ms"], served[0]["t_end_ms"]) == (3000, 3000)
+        with store._lock:
+            row = store._conn.execute(
+                "SELECT samples_json FROM served_evidence WHERE id = ?",
+                (item["evidence_id"],),
+            ).fetchone()
+        assert row is not None
+        assert json.loads(row["samples_json"]) == [3000]
+    finally:
+        store.close()
+
+
+@needs_ffmpeg
+def test_serve_frames_sheet_failure_does_not_charge(
+    tmp_path, sample_video, monkeypatch
+):
+    r = _open(tmp_path, sample_video, perceiver="m1")
+    job = _scout_job_with_budget(
+        Path(r["index"]), segment={"media_items": 1}, job={"media_items": 5}
+    )
+    claim = _claim_for(Path(r["index"]), job)
+    served_dir = Path(r["index"]).parent / f"{Path(r['index']).stem}.served"
+    run_dir = served_dir / f"run_{claim['run_id']}"
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("sheet build failed")
+
+    monkeypatch.setattr(svaf_protocol, "build_overview_sheet", boom)
+    with pytest.raises(ProtocolError):
+        svaf_protocol.serve_frames(
+            r["index"], run_id=claim["run_id"], points=[3000, 4500], mode="sheet"
+        )
+    store = SVAFStore.open(Path(r["index"]))
+    try:
+        assert store.scout_get_job(job)["stats"]["usage"] == {}
+        assert store.served_evidence_for_run(claim["run_id"]) == []
+    finally:
+        store.close()
+    assert not run_dir.exists()
+
+    monkeypatch.setattr(
+        svaf_protocol, "build_overview_sheet", lambda *_a, **_k: ([], [])
+    )
+    with pytest.raises(ProtocolError):
+        svaf_protocol.serve_frames(
+            r["index"], run_id=claim["run_id"], points=[3000, 4500], mode="sheet"
+        )
+    store = SVAFStore.open(Path(r["index"]))
+    try:
+        assert store.scout_get_job(job)["stats"]["usage"] == {}
+        assert store.served_evidence_for_run(claim["run_id"]) == []
+    finally:
+        store.close()
+    assert not run_dir.exists()
 
 
 @needs_ffmpeg

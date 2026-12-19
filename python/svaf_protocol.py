@@ -1312,47 +1312,68 @@ def serve_frames(
         params = {"surface": "frames", "mode": mode}
 
         if mode == "sheet":
-            first, last = timestamps[0], timestamps[-1]
-            _charge_media(store, run_id, media_items=1)
-            try:
-                paths = build_overview_sheet(
-                    source,
-                    timestamps,
-                    served_dir,
-                    max_pages=1,
-                    name=f"sheet_{first}_{last}",
-                )
-            except Exception as exc:  # noqa: BLE001 - surface as protocol error
-                raise ProtocolError(
-                    "invalid", f"sheet failed: {exc}"
-                ) from exc
-            if not paths:
-                raise ProtocolError("invalid", "no frames decoded for sheet")
-            items: list[dict] = []
-            for path_str in paths:
-                path = Path(path_str)
-                evidence_id = _register_served(
-                    store,
-                    run_id,
-                    kind="sheet",
-                    layer="visual",
-                    t_start_ms=first,
-                    t_end_ms=last,
-                    grain="sampled",
-                    samples=timestamps,
-                    params=params,
-                    path=path,
-                )
-                items.append({
-                    "evidence_id": evidence_id,
-                    "kind": "sheet",
-                    "path": str(path),
-                    "mime": "image/jpeg",
-                    "t_start_ms": first,
-                    "t_end_ms": last,
-                    "grain": "sampled",
-                    "samples": timestamps,
-                })
+            with tempfile.TemporaryDirectory(prefix="svaf_sheet_") as tmp:
+                try:
+                    built = build_overview_sheet(
+                        source,
+                        timestamps,
+                        tmp,
+                        max_pages=1,
+                        name="sheet",
+                        return_samples=True,
+                    )
+                except Exception as exc:  # noqa: BLE001 - surface as protocol error
+                    raise ProtocolError(
+                        "invalid", f"sheet failed: {exc}"
+                    ) from exc
+                if isinstance(built, tuple) and len(built) == 2:
+                    page_paths, page_samples = built
+                else:
+                    page_paths = list(built or [])
+                    page_samples = [list(timestamps)] * len(page_paths)
+                pages: list[tuple[Path, list[int]]] = []
+                for path_str, samples in zip(page_paths, page_samples):
+                    rendered = [int(t) for t in (samples or [])]
+                    if rendered:
+                        pages.append((Path(path_str), rendered))
+                if not pages:
+                    raise ProtocolError("invalid", "no frames decoded for sheet")
+                _charge_media(store, run_id, media_items=len(pages))
+                served_dir.mkdir(parents=True, exist_ok=True)
+                items: list[dict] = []
+                for index, (page_path, rendered) in enumerate(pages, start=1):
+                    first, last = rendered[0], rendered[-1]
+                    dest = served_dir / f"sheet_{first}_{last}_{index}.jpg"
+                    try:
+                        payload = page_path.read_bytes()
+                    except OSError as exc:
+                        raise ProtocolError(
+                            "invalid", f"sheet page unavailable: {exc}"
+                        ) from exc
+                    dest.write_bytes(payload)
+                    evidence_id = _register_served(
+                        store,
+                        run_id,
+                        kind="sheet",
+                        layer="visual",
+                        t_start_ms=first,
+                        t_end_ms=last,
+                        grain="sampled",
+                        samples=rendered,
+                        params=params,
+                        path=dest,
+                        bytes_sha256=hashlib.sha256(payload).hexdigest(),
+                    )
+                    items.append({
+                        "evidence_id": evidence_id,
+                        "kind": "sheet",
+                        "path": str(dest),
+                        "mime": "image/jpeg",
+                        "t_start_ms": first,
+                        "t_end_ms": last,
+                        "grain": "sampled",
+                        "samples": rendered,
+                    })
             return {"items": items, "mode": mode}
 
         frames: dict[int, object] = {}
