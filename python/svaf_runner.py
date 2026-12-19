@@ -9,11 +9,16 @@ never reported as complete.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
 
 import svaf_protocol
 import svaf_scout
@@ -70,6 +75,12 @@ class RunnerError(RuntimeError):
 
 class RunnerConfigError(RunnerError):
     """Missing or invalid model provider configuration."""
+
+
+MODEL_NOT_CONFIGURED_MESSAGE = (
+    "model provider not configured: set "
+    "SVAF_MODEL_BASE_URL/SVAF_MODEL_API_KEY/SVAF_MODEL"
+)
 
 
 def _merge_budget(budget: dict | None) -> dict:
@@ -1370,3 +1381,226 @@ def read_video(
     finally:
         if owns_client:
             _close_client(client)
+
+
+# ── HTTP /v1 surface ─────────────────────────────────────────────────────────
+
+_RUNNER_JOBS: dict[str, dict] = {}
+
+
+def _v1_error(status_code: int, message: str) -> JSONResponse:
+    return JSONResponse(
+        {"status": "error", "error": message}, status_code=status_code
+    )
+
+
+async def _v1_json_object(
+    request: Request,
+) -> tuple[dict | None, JSONResponse | None]:
+    try:
+        raw = await request.body()
+        payload = json.loads(raw.decode("utf-8")) if raw else None
+    except (UnicodeDecodeError, ValueError):
+        return None, _v1_error(400, "invalid JSON body")
+    if not isinstance(payload, dict):
+        return None, _v1_error(400, "JSON body must be an object")
+    return payload, None
+
+
+def _v1_exception_response(exc: Exception) -> JSONResponse:
+    if isinstance(exc, RunnerConfigError):
+        message = str(exc)
+        if "provider" in message:
+            message = MODEL_NOT_CONFIGURED_MESSAGE
+        return _v1_error(400, message)
+    if isinstance(exc, ProtocolError):
+        return _v1_error(400, str(exc))
+    if isinstance(exc, ModelError):
+        return _v1_error(502, str(exc))
+    if isinstance(exc, RunnerError):
+        return _v1_error(400, str(exc))
+    return _v1_error(500, f"{type(exc).__name__}: {exc}")
+
+
+def _v1_parse_layers(value) -> list[str] | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return value
+    raise ProtocolError(
+        "invalid", "layers must be a list of strings or a comma-separated string"
+    )
+
+
+async def _v1_read(request: Request) -> JSONResponse:
+    body, error = await _v1_json_object(request)
+    if error is not None:
+        return error
+    source = body.get("source")
+    if not isinstance(source, str) or not source.strip():
+        return _v1_error(400, "source is required (non-empty string)")
+    question = body.get("question")
+    if question is not None and not isinstance(question, str):
+        return _v1_error(400, "question must be a string")
+    output_dir = body.get("output_dir")
+    if output_dir is not None and not isinstance(output_dir, str):
+        return _v1_error(400, "output_dir must be a string")
+    preset = body.get("preset") or "brief"
+    if preset not in ("brief", "rich"):
+        return _v1_error(400, "preset must be 'brief' or 'rich'")
+    scout = body.get("scout", True)
+    if not isinstance(scout, bool):
+        return _v1_error(400, "scout must be a boolean")
+    budget = body.get("budget")
+    if budget is not None and not isinstance(budget, dict):
+        return _v1_error(400, "budget must be an object")
+    try:
+        result = await asyncio.to_thread(
+            read_video,
+            source,
+            question=question,
+            output_dir=output_dir,
+            preset=preset,
+            scout=scout,
+            budget=budget,
+        )
+    except Exception as exc:  # noqa: BLE001 - always answer with JSON errors
+        return _v1_exception_response(exc)
+    return JSONResponse(result)
+
+
+def _run_runner_job(index: str, job_id: str, workers: int) -> None:
+    entry = _RUNNER_JOBS.get(job_id)
+    if entry is None:
+        return
+    try:
+        entry["result"] = run_scout_job(index, job_id, workers=workers)
+    except Exception as exc:  # noqa: BLE001 - surfaced by GET /v1/jobs
+        entry["error"] = f"{type(exc).__name__}: {exc}"
+
+
+async def _v1_scout(request: Request) -> JSONResponse:
+    body, error = await _v1_json_object(request)
+    if error is not None:
+        return error
+    source = body.get("source")
+    index = body.get("index")
+    if source is not None and (
+        not isinstance(source, str) or not source.strip()
+    ):
+        return _v1_error(400, "source must be a non-empty string")
+    if index is not None and (
+        not isinstance(index, str) or not index.strip()
+    ):
+        return _v1_error(400, "index must be a non-empty string")
+    if not source and not index:
+        return _v1_error(400, "source or index is required")
+    output_dir = body.get("output_dir")
+    if output_dir is not None and not isinstance(output_dir, str):
+        return _v1_error(400, "output_dir must be a string")
+    preset = body.get("preset") or "brief"
+    if preset not in ("brief", "rich"):
+        return _v1_error(400, "preset must be 'brief' or 'rich'")
+    budget = body.get("budget")
+    if budget is not None and not isinstance(budget, dict):
+        return _v1_error(400, "budget must be an object")
+    workers = body.get("workers", 1)
+    if workers is None:
+        workers = 1
+    if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
+        return _v1_error(400, "workers must be a positive integer")
+    try:
+        layers = _v1_parse_layers(body.get("layers"))
+    except ProtocolError as exc:
+        return _v1_error(400, str(exc))
+    if provider_config() is None:
+        return _v1_error(400, MODEL_NOT_CONFIGURED_MESSAGE)
+    try:
+        if index:
+            index_path = Path(index)
+            if index_path.suffix != ".svaf" or not index_path.is_file():
+                return _v1_error(400, f"index not found: {index}")
+            resolved_index = str(index_path)
+        else:
+            opened = await asyncio.to_thread(
+                svaf_protocol.open_source,
+                source,
+                output_dir=output_dir,
+                perceiver="runner-scout",
+                skill_version="svaf-runner-1",
+            )
+            resolved_index = str(opened["index"])
+        job = svaf_scout.start_job(
+            resolved_index,
+            mode="runner",
+            preset=preset,
+            layers=layers,
+            budget=budget,
+        )
+    except Exception as exc:  # noqa: BLE001 - always answer with JSON errors
+        return _v1_exception_response(exc)
+    job_id = job["job_id"]
+    entry = {
+        "job_id": job_id,
+        "index": resolved_index,
+        "thread": None,
+        "result": None,
+        "error": None,
+    }
+    thread = threading.Thread(
+        target=_run_runner_job,
+        args=(resolved_index, job_id, workers),
+        name=f"svaf-runner-{job_id}",
+        daemon=True,
+    )
+    entry["thread"] = thread
+    _RUNNER_JOBS[job_id] = entry
+    thread.start()
+    return JSONResponse(
+        {"job_id": job_id, "index": resolved_index, "status": "running"},
+        status_code=202,
+    )
+
+
+async def _v1_job(request: Request) -> JSONResponse:
+    job_id = request.path_params.get("job_id") or ""
+    index = request.query_params.get("index")
+    entry = _RUNNER_JOBS.get(job_id)
+    if not index:
+        if entry is None or not entry.get("index"):
+            return _v1_error(400, "index query parameter is required")
+        index = entry["index"]
+    if not Path(index).is_file():
+        return _v1_error(400, f"index not found: {index}")
+    try:
+        status = await asyncio.to_thread(
+            svaf_scout.job_status, index, job_id
+        )
+    except ProtocolError as exc:
+        if exc.code == "not_found":
+            return _v1_error(404, str(exc))
+        return _v1_error(400, str(exc))
+    except Exception as exc:  # noqa: BLE001 - always answer with JSON errors
+        return _v1_exception_response(exc)
+    if entry is not None:
+        thread = entry.get("thread")
+        result = entry.get("result")
+        status["runner"] = {
+            "alive": bool(thread.is_alive()) if thread is not None else False,
+            "error": entry.get("error"),
+            "result_status": (
+                result.get("status") if isinstance(result, dict) else None
+            ),
+        }
+    return JSONResponse(status)
+
+
+def build_v1_routes() -> list[Route]:
+    """Return the System B HTTP routes (mounted beside ``/mcp``)."""
+    return [
+        Route("/v1/read", _v1_read, methods=["POST"]),
+        Route("/v1/scout", _v1_scout, methods=["POST"]),
+        Route("/v1/jobs/{job_id}", _v1_job, methods=["GET"]),
+    ]

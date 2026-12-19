@@ -885,6 +885,131 @@ def cmd_protocol(args) -> int:
     return 0
 
 
+# ─── v4 runner commands ────────────────────────────────────────────────────────
+
+def _runner_emit_error(args, exc) -> int:
+    from svaf_model import ModelError
+    from svaf_protocol import ProtocolError
+    from svaf_runner import RunnerConfigError, RunnerError
+
+    if isinstance(exc, ProtocolError):
+        code = exc.code
+    elif isinstance(exc, RunnerConfigError):
+        code = "config_error"
+    elif isinstance(exc, ModelError):
+        code = "model_error"
+    elif isinstance(exc, RunnerError):
+        code = "runner_error"
+    else:
+        code = "error"
+    _emit({
+        "status": "error",
+        "error": str(exc),
+        "code": code,
+    }, getattr(args, "pretty", False))
+    return 2
+
+
+def _runner_budget(value):
+    from svaf_protocol import ProtocolError
+
+    if value is None:
+        return None
+    budget = _protocol_json_arg(value, "budget")
+    if not isinstance(budget, dict):
+        raise ProtocolError("invalid", "budget must be a JSON object")
+    return budget
+
+
+def _runner_require_config() -> None:
+    import svaf_runner
+
+    if svaf_runner.provider_config() is None:
+        raise svaf_runner.RunnerConfigError(
+            svaf_runner.MODEL_NOT_CONFIGURED_MESSAGE
+        )
+
+
+def cmd_runner_run(args) -> int:
+    import svaf_runner
+    from svaf_model import ModelError
+    from svaf_protocol import ProtocolError
+
+    try:
+        budget = _runner_budget(args.budget)
+        result = svaf_runner.read_video(
+            args.source,
+            question=args.question,
+            output_dir=args.output_dir,
+            preset=args.preset,
+            scout=not args.no_scout,
+            budget=budget,
+            workers=args.workers,
+        )
+    except (svaf_runner.RunnerError, ProtocolError, ModelError) as exc:
+        return _runner_emit_error(args, exc)
+    _emit(result, args.pretty)
+    return 0
+
+
+def cmd_runner_scout(args) -> int:
+    import svaf_protocol
+    import svaf_runner
+    import svaf_scout
+    from svaf_model import ModelError
+    from svaf_protocol import ProtocolError
+
+    try:
+        budget = _runner_budget(args.budget)
+        layers = _protocol_csv(args.layers) if args.layers is not None else None
+        _runner_require_config()
+        target = str(args.target)
+        if target.endswith(".svaf"):
+            index = target
+        else:
+            opened = svaf_protocol.open_source(
+                target,
+                output_dir=args.output_dir or str(SVAF_DIR),
+                perceiver="runner-scout",
+                skill_version="svaf-runner-1",
+            )
+            index = str(opened["index"])
+        job = svaf_scout.start_job(
+            index,
+            mode="runner",
+            preset=args.preset,
+            layers=layers,
+            budget=budget,
+        )
+        job_id = job["job_id"]
+        result = svaf_runner.run_scout_job(index, job_id, workers=args.workers)
+    except (svaf_runner.RunnerError, ProtocolError, ModelError) as exc:
+        return _runner_emit_error(args, exc)
+    _emit({
+        "job_id": job_id,
+        "index": index,
+        "status": result.get("status"),
+        "progress": result.get("progress") or {},
+        "usage": result.get("usage") or {},
+        "warnings": list(result.get("warnings") or []),
+    }, args.pretty)
+    return 0
+
+
+def cmd_runner_job(args) -> int:
+    import svaf_scout
+    from svaf_model import ModelError
+    from svaf_protocol import ProtocolError
+    from svaf_runner import RunnerError
+
+    try:
+        result = svaf_scout.job_status(args.index, args.job_id)
+    except (RunnerError, ProtocolError, ModelError) as exc:
+        return _runner_emit_error(args, exc)
+    _emit(result, args.pretty)
+    return 0
+
+
 # ─── Argument parsing ─────────────────────────────────────────────────────────
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1188,6 +1313,31 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("index")
     sp.add_argument("job_id")
     sp.set_defaults(func=cmd_protocol)
+
+    sp = sub.add_parser("run", help="Read a video with the configured model")
+    sp.add_argument("source")
+    sp.add_argument("--question", default=None)
+    sp.add_argument("--output-dir", default=None)
+    sp.add_argument("--preset", choices=["brief", "rich"], default="brief")
+    sp.add_argument("--no-scout", action="store_true",
+                    help="Skip scouting and answer from the existing index")
+    sp.add_argument("--budget", default=None, help="Budget JSON object or file")
+    sp.add_argument("--workers", type=int, default=1)
+    sp.set_defaults(func=cmd_runner_run)
+
+    sp = sub.add_parser("scout", help="Run a model-driven scout job")
+    sp.add_argument("target", help="Video source path/URL or existing .svaf index")
+    sp.add_argument("--output-dir", default=None)
+    sp.add_argument("--preset", choices=["brief", "rich"], default="brief")
+    sp.add_argument("--budget", default=None, help="Budget JSON object or file")
+    sp.add_argument("--layers", default=None, help="Comma-separated layers")
+    sp.add_argument("--workers", type=int, default=1)
+    sp.set_defaults(func=cmd_runner_scout)
+
+    sp = sub.add_parser("job", help="Show a persistent scout job's status")
+    sp.add_argument("job_id")
+    sp.add_argument("--index", required=True, help="Path to the .svaf index")
+    sp.set_defaults(func=cmd_runner_job)
 
     return p
 

@@ -2377,6 +2377,10 @@ def main() -> None:
             "SVAF_OAUTH_RESOURCE", f"http://{host}:{port}/mcp"
         )
         app = mcp.streamable_http_app(host=host)
+        from svaf_runner import build_v1_routes
+
+        for route in build_v1_routes():
+            app.router.routes.append(route)
         if token or oauth:
             app.add_middleware(
                 _BearerAuthMiddleware,
