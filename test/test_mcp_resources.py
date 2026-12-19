@@ -32,7 +32,7 @@ def test_resources_list_and_read(tmp_path, monkeypatch, svaf_doc):
     assert "svaf://{index_id}/manifest" in uris
     assert "svaf://{index_id}/coverage" in uris
     assert "svaf://{index_id}/timeline/{from_ms}-{to_ms}" in uris
-    assert json.loads(manifest.contents[0].text)["schema_version"] == 2
+    assert json.loads(manifest.contents[0].text)["schema_version"] == 3
     assert "text" in json.loads(coverage.contents[0].text)
     assert json.loads(timeline.contents[0].text)["counts"]["intervals"] == 3
 

@@ -15,7 +15,7 @@ def test_create_open_and_user_version(tmp_path):
         duration_ms=9000,
         source_sha256="a" * 64,
     ) as store:
-        assert store.schema_version == SCHEMA_VERSION == 2
+        assert store.schema_version == SCHEMA_VERSION == 3
         assert int(store.meta["duration_ms"]) == 9000
         assert store.meta["source_path"] == "video.mp4"
         assert store.media_id == 1

@@ -17,11 +17,11 @@ def test_store_import_info_coverage_export(tmp_path, capsys, svaf_doc):
     code, imported = _run(capsys, ["store-import", str(src), str(db)])
     assert code == 0
     assert imported["status"] == "success"
-    assert imported["schema_version"] == 2
+    assert imported["schema_version"] == 3
 
     code, info = _run(capsys, ["store-info", str(db)])
     assert code == 0
-    assert info["schema_version"] == 2
+    assert info["schema_version"] == 3
     assert info["counts"]["intervals"] == 3
     assert info["coverage"]["text"]["ratio"] is not None
 

@@ -12,13 +12,14 @@ import re
 import sqlite3
 import threading
 import unicodedata
+import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 CONFIDENCE_KINDS = {"model_score", "calibrated", "heuristic"}
 TIME_PRECISIONS = {"point", "range"}
 RUN_STATUSES = {"building", "ready", "failed", "cancelled"}
@@ -27,12 +28,26 @@ LAYERS = (
     "metadata", "graph",
 )
 STATUSES = ("missing", "partial", "complete", "empty", "skipped", "error")
+V3_TABLES = ("served_evidence", "scout_jobs", "scout_segments")
 REQUIRED_TABLES = (
     "meta", "media", "runs", "intervals", "observations", "evidence",
     "observation_evidence", "coverage_segments", "tracks", "track_points",
     "entities", "events", "event_observations", "relations", "claims",
     "claim_evidence", "summaries", "zoom_cache",
+    *V3_TABLES,
 )
+SERVED_EVIDENCE_KINDS = {"frame", "sheet", "audio", "waveform", "transcript"}
+SERVED_EVIDENCE_LAYERS = {"visual", "audio", "text"}
+SERVED_EVIDENCE_GRAINS = {"point", "sampled", "continuous"}
+SCOUT_MODES = {"external", "runner"}
+SEGMENT_FINISH_STATUSES = {"done", "partial", "failed"}
+JOB_CLAIMABLE_STATUSES = ("queued", "running")
+JOB_STATUSES = {
+    "queued", "running", "done", "partial", "failed", "cancelled", "skipped",
+}
+USAGE_KEYS = {
+    "rounds", "tokens", "cost_usd", "media_items", "audio_ms", "seconds",
+}
 
 
 @dataclass(frozen=True)
@@ -281,9 +296,88 @@ CREATE TABLE zoom_cache (
 );
 """
 
+V3_TABLES_SQL = """
+CREATE TABLE IF NOT EXISTS served_evidence (
+  id TEXT PRIMARY KEY,
+  media_id INTEGER,
+  run_id INTEGER,
+  kind TEXT,
+  layer TEXT,
+  t_start_ms INTEGER,
+  t_end_ms INTEGER,
+  grain TEXT,
+  samples_json TEXT,
+  params_json TEXT,
+  source_sha256 TEXT,
+  bytes_sha256 TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_served_evidence_run
+  ON served_evidence(run_id, t_start_ms, t_end_ms);
+
+CREATE TABLE IF NOT EXISTS scout_jobs (
+  id TEXT PRIMARY KEY,
+  media_id INTEGER,
+  mode TEXT NOT NULL,
+  preset TEXT NOT NULL,
+  layers_json TEXT NOT NULL,
+  granularity_json TEXT NOT NULL,
+  plan_json TEXT NOT NULL,
+  budget_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  owner_id TEXT,
+  owner_heartbeat_at TEXT,
+  owner_expires_at TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT,
+  stats_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS scout_segments (
+  id TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  t_start_ms INTEGER NOT NULL,
+  t_end_ms INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  run_id INTEGER,
+  lease_owner TEXT,
+  lease_expires_at TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  stats_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_scout_segments_job
+  ON scout_segments(job_id, seq);
+"""
+
+SCHEMA_SQL += V3_TABLES_SQL
+
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _utc_now_us() -> str:
+    return (
+        datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        .replace("+00:00", "Z")
+    )
+
+
+def _iso_after_ms(ms: int) -> str:
+    deadline = datetime.now(timezone.utc) + timedelta(milliseconds=int(ms))
+    return deadline.isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
+    """Additive migration: create the v3 tables and bump the schema version."""
+    conn.executescript(V3_TABLES_SQL)
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES ('schema_version', '3') "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    )
+    conn.execute("PRAGMA user_version = 3")
+    conn.commit()
 
 
 def _normalize_text(text: str) -> str:
@@ -379,7 +473,23 @@ class SVAFStore:
             # Read version/schema before WAL so a rejected file is not modified.
             conn = _connect(db_path, wal=False)
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-            if version != SCHEMA_VERSION:
+            if version == 2:
+                present = {
+                    row["name"] for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
+                missing = [
+                    name for name in REQUIRED_TABLES
+                    if name not in V3_TABLES and name not in present
+                ]
+                if missing:
+                    raise StoreError(
+                        f"store is missing tables: {', '.join(missing)}"
+                    )
+                _migrate_v2_to_v3(conn)
+                version = 3
+            elif version != SCHEMA_VERSION:
                 raise StoreError(
                     f"unsupported schema version {version}; expected {SCHEMA_VERSION}"
                 )
@@ -578,6 +688,7 @@ class SVAFStore:
         params: dict | None = None,
         supersedes_id: int | None = None,
         evidence: list[EvidenceRef] | None = None,
+        evidence_ids: list[str] | None = None,
     ) -> int:
         if media_id != self.media_id:
             raise StoreError("observation media does not match store media")
@@ -674,6 +785,20 @@ class SVAFStore:
                     """,
                     (observation_id, evidence_id),
                 )
+            for evidence_id in evidence_ids or []:
+                served = self._conn.execute(
+                    "SELECT 1 FROM served_evidence WHERE id = ?", (evidence_id,)
+                ).fetchone()
+                if served is None:
+                    raise StoreError(f"unknown served evidence: {evidence_id}")
+                self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO observation_evidence
+                      (observation_id, evidence_id, stance)
+                    VALUES (?, ?, 'support')
+                    """,
+                    (observation_id, evidence_id),
+                )
             return observation_id
 
     def _add_evidence(
@@ -723,6 +848,126 @@ class SVAFStore:
             ),
         )
         return evidence_id
+
+    # ── Served evidence (exposure ledger) ───────────────────────────────────
+
+    def add_served_evidence(
+        self,
+        *,
+        run_id: int,
+        kind: str,
+        layer: str,
+        t_start_ms: int,
+        t_end_ms: int,
+        grain: str,
+        samples: list[int] | None = None,
+        params: dict | None = None,
+        bytes_sha256: str,
+        source_sha256: str | None = None,
+    ) -> str:
+        if kind not in SERVED_EVIDENCE_KINDS:
+            raise StoreError(f"invalid served evidence kind: {kind}")
+        if layer not in SERVED_EVIDENCE_LAYERS:
+            raise StoreError(f"invalid served evidence layer: {layer}")
+        if grain not in SERVED_EVIDENCE_GRAINS:
+            raise StoreError(f"invalid served evidence grain: {grain}")
+        if t_start_ms < 0 or t_end_ms < t_start_ms:
+            raise StoreError(
+                f"invalid served evidence span: [{t_start_ms}, {t_end_ms}]"
+            )
+        if grain == "point" and t_start_ms != t_end_ms:
+            raise StoreError("point-grain evidence requires t_start_ms == t_end_ms")
+        if not isinstance(bytes_sha256, str) or not bytes_sha256:
+            raise StoreError("served evidence requires non-empty bytes_sha256")
+        media = self.media
+        duration = media.get("duration_ms")
+        if duration is not None and t_end_ms > int(duration):
+            raise StoreError(f"served evidence exceeds media duration: {t_end_ms}")
+
+        samples_list = list(samples) if samples is not None else []
+        params_dict = dict(params) if params is not None else {}
+        descriptor = {
+            "run_id": run_id,
+            "kind": kind,
+            "layer": layer,
+            "t_start_ms": t_start_ms,
+            "t_end_ms": t_end_ms,
+            "grain": grain,
+            "samples": samples_list,
+            "params": params_dict,
+            "bytes_sha256": bytes_sha256,
+        }
+        served_id = "se_" + hashlib.sha256(
+            json.dumps(
+                descriptor, ensure_ascii=False, sort_keys=True
+            ).encode("utf-8")
+        ).hexdigest()[:24]
+        source_sha = source_sha256 if source_sha256 is not None else media.get("sha256")
+        evidence_params = {
+            "served_kind": kind,
+            "grain": grain,
+            "samples": samples_list,
+            "bytes_sha256": bytes_sha256,
+        }
+        with self._lock, self._conn:
+            run = self._conn.execute(
+                "SELECT 1 FROM runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            if run is None:
+                raise StoreError(f"unknown run: {run_id}")
+            self._conn.execute(
+                """
+                INSERT OR IGNORE INTO served_evidence
+                  (id, media_id, run_id, kind, layer, t_start_ms, t_end_ms,
+                   grain, samples_json, params_json, source_sha256,
+                   bytes_sha256, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    served_id, self.media_id, run_id, kind, layer, t_start_ms,
+                    t_end_ms, grain, json.dumps(samples_list, ensure_ascii=False),
+                    json.dumps(params_dict, ensure_ascii=False), source_sha,
+                    bytes_sha256, _utc_now(),
+                ),
+            )
+            self._conn.execute(
+                """
+                INSERT OR IGNORE INTO evidence
+                  (id, media_id, run_id, modality, t_start_ms, t_end_ms,
+                   source_sha256, params_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    served_id, self.media_id, run_id, layer, t_start_ms,
+                    t_end_ms, source_sha,
+                    json.dumps(evidence_params, ensure_ascii=False),
+                ),
+            )
+        return served_id
+
+    def served_evidence_for_run(self, run_id: int) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM served_evidence
+                WHERE run_id = ?
+                ORDER BY t_start_ms, id
+                """,
+                (run_id,),
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            raw_samples = item.pop("samples_json", None)
+            raw_params = item.pop("params_json", None)
+            item["samples"] = (
+                json.loads(raw_samples) if raw_samples is not None else []
+            )
+            item["params"] = (
+                json.loads(raw_params) if raw_params is not None else {}
+            )
+            result.append(item)
+        return result
 
     def observations(
         self,
@@ -1394,6 +1639,444 @@ class SVAFStore:
         if item.get("params_json"):
             item["params"] = json.loads(item["params_json"])
         return item
+
+    # ── Scout jobs and segments ─────────────────────────────────────────────
+
+    @staticmethod
+    def _segment_dict(row: sqlite3.Row) -> dict:
+        return {
+            "segment_id": row["id"],
+            "seq": int(row["seq"]),
+            "t_start_ms": int(row["t_start_ms"]),
+            "t_end_ms": int(row["t_end_ms"]),
+            "status": row["status"],
+            "run_id": row["run_id"],
+            "lease_owner": row["lease_owner"],
+            "lease_expires_at": row["lease_expires_at"],
+            "attempts": int(row["attempts"]),
+            "stats": json.loads(row["stats_json"] or "{}"),
+        }
+
+    @staticmethod
+    def _job_dict(row: sqlite3.Row) -> dict:
+        return {
+            "id": row["id"],
+            "media_id": row["media_id"],
+            "mode": row["mode"],
+            "preset": row["preset"],
+            "layers": json.loads(row["layers_json"]),
+            "granularity": json.loads(row["granularity_json"]),
+            "plan": json.loads(row["plan_json"]),
+            "budget": json.loads(row["budget_json"]),
+            "status": row["status"],
+            "owner_id": row["owner_id"],
+            "owner_heartbeat_at": row["owner_heartbeat_at"],
+            "owner_expires_at": row["owner_expires_at"],
+            "created_at": row["created_at"],
+            "finished_at": row["finished_at"],
+            "stats": json.loads(row["stats_json"] or "{}"),
+        }
+
+    def _require_job(self, job_id: str) -> sqlite3.Row:
+        row = self._conn.execute(
+            "SELECT * FROM scout_jobs WHERE id = ?", (job_id,)
+        ).fetchone()
+        if row is None:
+            raise StoreError(f"unknown scout job: {job_id}")
+        return row
+
+    def scout_create_job(
+        self,
+        *,
+        mode: str,
+        preset: str,
+        layers: list[str],
+        granularity: dict,
+        plan: dict,
+        budget: dict,
+    ) -> str:
+        if mode not in SCOUT_MODES:
+            raise StoreError(f"invalid scout mode: {mode}")
+        job_id = "sj_" + uuid.uuid4().hex[:12]
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO scout_jobs
+                  (id, media_id, mode, preset, layers_json, granularity_json,
+                   plan_json, budget_json, status, created_at, stats_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
+                """,
+                (
+                    job_id, self.media_id, mode, preset,
+                    json.dumps(layers, ensure_ascii=False),
+                    json.dumps(granularity, ensure_ascii=False),
+                    json.dumps(plan, ensure_ascii=False),
+                    json.dumps(budget, ensure_ascii=False),
+                    _utc_now(),
+                    json.dumps({"usage": {}}, ensure_ascii=False),
+                ),
+            )
+        return job_id
+
+    def scout_add_segments(
+        self, job_id: str, spans: list[tuple[int, int]]
+    ) -> list[dict]:
+        parsed: list[tuple[int, int]] = []
+        for span in spans:
+            t_start_ms, t_end_ms = int(span[0]), int(span[1])
+            if t_start_ms < 0 or t_end_ms <= t_start_ms:
+                raise StoreError(f"invalid scout segment span: {span}")
+            parsed.append((t_start_ms, t_end_ms))
+        with self._lock, self._conn:
+            self._require_job(job_id)
+            row = self._conn.execute(
+                "SELECT COALESCE(MAX(seq) + 1, 0) FROM scout_segments"
+                " WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+            next_seq = int(row[0])
+            result: list[dict] = []
+            for offset, (t_start_ms, t_end_ms) in enumerate(parsed):
+                seq = next_seq + offset
+                segment_id = f"{job_id}:{seq:03d}"
+                self._conn.execute(
+                    """
+                    INSERT INTO scout_segments
+                      (id, job_id, seq, t_start_ms, t_end_ms, status, attempts,
+                       stats_json)
+                    VALUES (?, ?, ?, ?, ?, 'queued', 0, '{}')
+                    """,
+                    (segment_id, job_id, seq, t_start_ms, t_end_ms),
+                )
+                result.append({
+                    "segment_id": segment_id,
+                    "seq": seq,
+                    "t_start_ms": t_start_ms,
+                    "t_end_ms": t_end_ms,
+                    "status": "queued",
+                    "run_id": None,
+                    "lease_owner": None,
+                    "lease_expires_at": None,
+                    "attempts": 0,
+                    "stats": {},
+                })
+        return result
+
+    def scout_get_job(self, job_id: str) -> dict:
+        with self._lock:
+            job = self._job_dict(self._require_job(job_id))
+            rows = self._conn.execute(
+                "SELECT * FROM scout_segments WHERE job_id = ? ORDER BY seq",
+                (job_id,),
+            ).fetchall()
+            job["segments"] = [self._segment_dict(row) for row in rows]
+        return job
+
+    def scout_list_jobs(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM scout_jobs ORDER BY created_at, id"
+            ).fetchall()
+            result = []
+            for row in rows:
+                item = self._job_dict(row)
+                statuses = [
+                    seg["status"]
+                    for seg in self._conn.execute(
+                        "SELECT status FROM scout_segments WHERE job_id = ?",
+                        (row["id"],),
+                    ).fetchall()
+                ]
+                item["segments_total"] = len(statuses)
+                item["segments_done"] = sum(
+                    1 for status in statuses if status == "done"
+                )
+                result.append(item)
+        return result
+
+    def scout_claim_segment(
+        self,
+        job_id: str,
+        *,
+        worker_id: str,
+        mode: str,
+        lease_ms: int = 120_000,
+        perceiver: str = "unknown",
+        skill_version: str | None = None,
+    ) -> dict | None:
+        with self._lock, self._conn:
+            job = self._require_job(job_id)
+            if job["mode"] != mode:
+                return None
+            if job["status"] not in JOB_CLAIMABLE_STATUSES:
+                return None
+            now = _utc_now_us()
+            lease_until = _iso_after_ms(lease_ms)
+            while True:
+                seg = self._conn.execute(
+                    """
+                    SELECT * FROM scout_segments
+                    WHERE job_id = ?
+                      AND (status = 'queued'
+                           OR (status = 'claimed'
+                               AND lease_expires_at IS NOT NULL
+                               AND lease_expires_at <= ?))
+                    ORDER BY seq LIMIT 1
+                    """,
+                    (job_id, now),
+                ).fetchone()
+                if seg is None:
+                    return None
+                segment_id = seg["id"]
+                cursor = self._conn.execute(
+                    """
+                    UPDATE scout_segments
+                    SET status = 'claimed', lease_owner = ?,
+                        lease_expires_at = ?, attempts = attempts + 1
+                    WHERE id = ?
+                      AND (status = 'queued'
+                           OR (status = 'claimed'
+                               AND lease_expires_at IS NOT NULL
+                               AND lease_expires_at <= ?))
+                    """,
+                    (worker_id, lease_until, segment_id, now),
+                )
+                if cursor.rowcount == 1:
+                    break
+            run_id = seg["run_id"]
+            layers = json.loads(job["layers_json"])
+            granularity = json.loads(job["granularity_json"])
+            if run_id is None:
+                config = {
+                    "mode": "scout",
+                    "perceiver": perceiver,
+                    "skill_version": skill_version,
+                    "scout_job_id": job_id,
+                    "scout_segment_id": segment_id,
+                    "layers": layers,
+                    "granularity": granularity,
+                    "preset": job["preset"],
+                }
+                run_cursor = self._conn.execute(
+                    """
+                    INSERT INTO runs (status, profile, config_json, started_at)
+                    VALUES ('building', 'scout', ?, ?)
+                    """,
+                    (json.dumps(config, ensure_ascii=False), _utc_now()),
+                )
+                run_id = int(run_cursor.lastrowid)
+                self._conn.execute(
+                    "UPDATE runs SET status = 'ready', finished_at = ?"
+                    " WHERE id = ?",
+                    (_utc_now(), run_id),
+                )
+                self._conn.execute(
+                    "UPDATE scout_segments SET run_id = ? WHERE id = ?",
+                    (run_id, segment_id),
+                )
+            self._conn.execute(
+                "UPDATE scout_jobs SET status = 'running'"
+                " WHERE id = ? AND status = 'queued'",
+                (job_id,),
+            )
+            seg_row = self._conn.execute(
+                "SELECT * FROM scout_segments WHERE id = ?", (segment_id,)
+            ).fetchone()
+            run_row = self._conn.execute(
+                "SELECT config_json FROM runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            run_config = (
+                json.loads(run_row["config_json"]) if run_row is not None else {}
+            )
+            return {
+                "job_id": job_id,
+                "mode": job["mode"],
+                "preset": job["preset"],
+                "layers": layers,
+                "granularity": granularity,
+                "budget": json.loads(job["budget_json"]),
+                "segment": self._segment_dict(seg_row),
+                "run_id": int(run_id),
+                "perceiver": run_config.get("perceiver", perceiver),
+            }
+
+    def scout_finish_segment(
+        self,
+        job_id: str,
+        segment_id: str,
+        *,
+        status: str,
+        summary: dict | None = None,
+    ) -> dict:
+        if status not in SEGMENT_FINISH_STATUSES:
+            raise StoreError(f"invalid scout segment status: {status}")
+        with self._lock, self._conn:
+            self._require_job(job_id)
+            seg = self._conn.execute(
+                "SELECT * FROM scout_segments WHERE id = ? AND job_id = ?",
+                (segment_id, job_id),
+            ).fetchone()
+            if seg is None:
+                raise StoreError(f"unknown scout segment: {segment_id}")
+            stats = json.loads(seg["stats_json"] or "{}")
+            if summary:
+                stats.update(summary)
+            self._conn.execute(
+                """
+                UPDATE scout_segments
+                SET status = ?, lease_owner = NULL, lease_expires_at = NULL,
+                    stats_json = ?
+                WHERE id = ?
+                """,
+                (status, json.dumps(stats, ensure_ascii=False), segment_id),
+            )
+        return self.scout_get_job(job_id)
+
+    def scout_acquire_owner(
+        self, job_id: str, owner_id: str, ttl_ms: int = 60_000
+    ) -> bool:
+        with self._lock, self._conn:
+            job = self._require_job(job_id)
+            now = _utc_now_us()
+            current_owner = job["owner_id"]
+            expires = job["owner_expires_at"]
+            lease_valid = (
+                bool(current_owner) and expires is not None and expires > now
+            )
+            if lease_valid and current_owner != owner_id:
+                return False
+            self._conn.execute(
+                """
+                UPDATE scout_jobs
+                SET owner_id = ?, owner_heartbeat_at = ?, owner_expires_at = ?
+                WHERE id = ?
+                """,
+                (owner_id, now, _iso_after_ms(ttl_ms), job_id),
+            )
+        return True
+
+    def scout_renew_owner(
+        self, job_id: str, owner_id: str, ttl_ms: int = 60_000
+    ) -> bool:
+        with self._lock, self._conn:
+            job = self._require_job(job_id)
+            now = _utc_now_us()
+            if job["owner_id"] != owner_id:
+                return False
+            expires = job["owner_expires_at"]
+            if expires is None or expires <= now:
+                return False
+            self._conn.execute(
+                """
+                UPDATE scout_jobs
+                SET owner_heartbeat_at = ?, owner_expires_at = ?
+                WHERE id = ?
+                """,
+                (now, _iso_after_ms(ttl_ms), job_id),
+            )
+        return True
+
+    def scout_release_owner(self, job_id: str, owner_id: str) -> None:
+        with self._lock, self._conn:
+            self._require_job(job_id)
+            self._conn.execute(
+                """
+                UPDATE scout_jobs
+                SET owner_id = NULL, owner_heartbeat_at = NULL,
+                    owner_expires_at = NULL
+                WHERE id = ? AND owner_id = ?
+                """,
+                (job_id, owner_id),
+            )
+
+    def scout_try_add_usage(
+        self, job_id: str, delta: dict, *, segment_id: str | None = None
+    ) -> bool:
+        if not isinstance(delta, dict):
+            raise StoreError("usage delta must be a dict")
+        for key, value in delta.items():
+            if key not in USAGE_KEYS:
+                raise StoreError(f"invalid usage key: {key}")
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or value < 0
+            ):
+                raise StoreError(f"invalid usage value for {key}: {value}")
+        with self._lock, self._conn:
+            job = self._require_job(job_id)
+            job_stats = json.loads(job["stats_json"] or "{}")
+            job_usage = dict(job_stats.get("usage") or {})
+            budget = json.loads(job["budget_json"] or "{}")
+            job_budget = budget.get("job") or {}
+            seg_stats: dict = {}
+            seg_usage: dict = {}
+            seg_budget: dict = {}
+            if segment_id is not None:
+                seg = self._conn.execute(
+                    "SELECT * FROM scout_segments WHERE id = ? AND job_id = ?",
+                    (segment_id, job_id),
+                ).fetchone()
+                if seg is None:
+                    raise StoreError(f"unknown scout segment: {segment_id}")
+                seg_stats = json.loads(seg["stats_json"] or "{}")
+                seg_usage = dict(seg_stats.get("usage") or {})
+                seg_budget = budget.get("segment") or {}
+
+            new_job_usage = dict(job_usage)
+            new_seg_usage = dict(seg_usage)
+            for key, value in delta.items():
+                job_limit = job_budget.get(key)
+                if job_limit is not None and job_usage.get(key, 0) + value > job_limit:
+                    return False
+                new_job_usage[key] = job_usage.get(key, 0) + value
+                if segment_id is not None:
+                    seg_limit = seg_budget.get(key)
+                    if (
+                        seg_limit is not None
+                        and seg_usage.get(key, 0) + value > seg_limit
+                    ):
+                        return False
+                    new_seg_usage[key] = seg_usage.get(key, 0) + value
+
+            job_stats["usage"] = new_job_usage
+            self._conn.execute(
+                "UPDATE scout_jobs SET stats_json = ? WHERE id = ?",
+                (json.dumps(job_stats, ensure_ascii=False), job_id),
+            )
+            if segment_id is not None:
+                seg_stats["usage"] = new_seg_usage
+                self._conn.execute(
+                    "UPDATE scout_segments SET stats_json = ? WHERE id = ?",
+                    (json.dumps(seg_stats, ensure_ascii=False), segment_id),
+                )
+        return True
+
+    def scout_update_job(
+        self,
+        job_id: str,
+        *,
+        status: str | None = None,
+        finished: bool = False,
+    ) -> None:
+        if status is not None and status not in JOB_STATUSES:
+            raise StoreError(f"invalid scout job status: {status}")
+        if status is None and not finished:
+            return
+        with self._lock, self._conn:
+            self._require_job(job_id)
+            sets: list[str] = []
+            params: list[Any] = []
+            if status is not None:
+                sets.append("status = ?")
+                params.append(status)
+            if finished:
+                sets.append("finished_at = ?")
+                params.append(_utc_now())
+            self._conn.execute(
+                f"UPDATE scout_jobs SET {', '.join(sets)} WHERE id = ?",
+                (*params, job_id),
+            )
 
     # ── Graph ───────────────────────────────────────────────────────────────
 
