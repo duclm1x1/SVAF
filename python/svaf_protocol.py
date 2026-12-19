@@ -4,6 +4,8 @@ Part 1: index opening, deterministic digest serving through map_index,
 effective coverage view (recorded coverage + exposure ledger) and the
 token-budgeted text dossier. Part 2: frame/sheet/audio serving with
 served-evidence registration and scout budget charging, plus index search.
+Part 3: evidence-bound observation recording, cover-note granularity and
+recorded-observation verification.
 """
 
 from __future__ import annotations
@@ -43,6 +45,14 @@ _AT_WINDOW_MS = 5_000
 _FRAMES_MAX_POINTS = 24
 _SHEET_MAX_TILES = 64
 _AUDIO_MAX_SECONDS = 60.0
+_DEFAULT_GRANULARITY = {
+    "visual": "shots@1",
+    "audio": "continuous",
+    "text": "shots@1",
+}
+_COVER_KINDS = ("cover", "empty")
+_COVER_LAYERS = ("visual", "audio", "text")
+_CONTENT_MODALITIES = ("visual", "text", "audio", "speech")
 
 
 class ProtocolError(RuntimeError):
@@ -1697,3 +1707,490 @@ def search_index(
         "status": result.get("status"),
         "answer": result.get("answer"),
     }
+
+
+# ── Record / verify ──────────────────────────────────────────────────────────
+
+
+def _merge_intervals(
+    intervals: list[tuple[int, int]],
+) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(
+        (min(a, b), max(a, b)) for a, b in intervals
+    ):
+        if merged and start <= merged[-1][1]:
+            if end > merged[-1][1]:
+                merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _span_in_intervals(
+    intervals: list[tuple[int, int]], start: int, end: int
+) -> bool:
+    for lo, hi in _merge_intervals(intervals):
+        if lo <= start and end <= hi:
+            return True
+    return False
+
+
+def _shots_covered(
+    cited: list[dict],
+    layer: str,
+    shots: list[Shot],
+    start: int,
+    end: int,
+) -> bool:
+    allowed = {"visual", "text"} if layer == "text" else {layer}
+    usable = [ev for ev in cited if ev.get("layer") in allowed]
+    if not usable:
+        return False
+    for shot in shots:
+        if shot.end_ms <= start or shot.start_ms >= end:
+            continue
+        found = False
+        for ev in usable:
+            if ev.get("grain") == "continuous":
+                ev_start = int(ev["t_start_ms"])
+                ev_end = int(ev["t_end_ms"])
+                if max(shot.start_ms, ev_start) < min(shot.end_ms, ev_end):
+                    found = True
+                    break
+                continue
+            try:
+                samples = [
+                    int(value) for value in (ev.get("samples") or [])
+                ]
+            except (TypeError, ValueError):
+                samples = []
+            if not samples and ev.get("grain") == "point":
+                samples = [int(ev["t_start_ms"])]
+            if any(shot.start_ms <= t < shot.end_ms for t in samples):
+                found = True
+                break
+        if not found:
+            return False
+    return True
+
+
+def _draft_int(
+    value: object, field: str, *, label: str, ordinal: int
+) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: {field} must be an integer",
+        )
+    return value
+
+
+def _draft_confidence(
+    draft: dict, default: float, *, label: str, ordinal: int
+) -> float:
+    raw = draft.get("confidence")
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: invalid confidence {raw!r}",
+        )
+    try:
+        value = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: invalid confidence {raw!r}",
+        ) from exc
+    if not 0.0 <= value <= 1.0:
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: confidence out of range: {raw!r}",
+        )
+    return value
+
+
+def _validate_record_draft(
+    draft: object,
+    *,
+    label: str,
+    ordinal: int,
+    duration: int,
+    served: dict[str, dict],
+    config: dict,
+    shots: list[Shot],
+) -> dict:
+    if not isinstance(draft, dict):
+        raise ProtocolError(
+            "invalid", f"{label}: observation {ordinal} must be an object"
+        )
+    evidence_ids = draft.get("evidence_ids")
+    if not isinstance(evidence_ids, list) or not evidence_ids:
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: evidence_ids must be a "
+            "non-empty list",
+        )
+    for evidence_id in evidence_ids:
+        if not isinstance(evidence_id, str) or evidence_id not in served:
+            raise ProtocolError(
+                "invalid",
+                f"{label}: observation {ordinal}: evidence "
+                f"{evidence_id!r} was not served to this run",
+            )
+    cited = [served[evidence_id] for evidence_id in evidence_ids]
+    kind = draft.get("kind")
+    if not isinstance(kind, str) or not kind.strip():
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: kind must be a non-empty string",
+        )
+    start = _draft_int(
+        draft.get("t_start_ms"), "t_start_ms", label=label, ordinal=ordinal
+    )
+    end = _draft_int(
+        draft.get("t_end_ms"), "t_end_ms", label=label, ordinal=ordinal
+    )
+    if start < 0 or start > end or end > duration:
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: time span [{start}, {end}] "
+            f"is outside the media duration {duration}",
+        )
+    raw_payload = draft.get("payload")
+    if raw_payload is not None and not isinstance(raw_payload, dict):
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: payload must be an object",
+        )
+    text = draft.get("text")
+    if text is not None and not isinstance(text, str):
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: text must be a string",
+        )
+
+    if kind in _COVER_KINDS:
+        layer = draft.get("layer")
+        if layer not in _COVER_LAYERS:
+            raise ProtocolError(
+                "invalid",
+                f"{label}: observation {ordinal}: cover note requires layer "
+                f"in {sorted(_COVER_LAYERS)}",
+            )
+        if end <= start:
+            raise ProtocolError(
+                "invalid",
+                f"{label}: observation {ordinal}: cover note requires "
+                "t_end_ms > t_start_ms",
+            )
+        raw_granularity = config.get("granularity")
+        granularity = (
+            raw_granularity if isinstance(raw_granularity, dict) else {}
+        )
+        grain_spec = granularity.get(layer, _DEFAULT_GRANULARITY[layer])
+        if grain_spec == "continuous":
+            spans = [
+                (int(ev["t_start_ms"]), int(ev["t_end_ms"]))
+                for ev in cited
+                if ev.get("grain") == "continuous"
+                and ev.get("layer") == layer
+                and int(ev["t_end_ms"]) > int(ev["t_start_ms"])
+            ]
+            if not _span_in_intervals(spans, start, end):
+                raise ProtocolError(
+                    "invalid",
+                    f"{label}: observation {ordinal}: {layer} cover note "
+                    f"[{start}, {end}] is not continuously covered by cited "
+                    "evidence",
+                )
+        elif grain_spec == "shots@1":
+            if not _shots_covered(cited, layer, shots, start, end):
+                raise ProtocolError(
+                    "invalid",
+                    f"{label}: observation {ordinal}: {layer} cover note "
+                    f"[{start}, {end}] does not cover every intersecting "
+                    "shot at shots@1 granularity",
+                )
+        else:
+            raise ProtocolError(
+                "invalid",
+                f"{label}: observation {ordinal}: unsupported granularity "
+                f"for {layer}: {grain_spec!r}",
+            )
+        payload = dict(raw_payload or {})
+        if text is not None:
+            payload["text"] = text
+        if not payload.get("text"):
+            payload["text"] = (
+                "nothing perceived" if kind == "empty" else ""
+            )
+        payload["covers"] = [start, end]
+        payload["grain"] = grain_spec
+        confidence = _draft_confidence(
+            draft, 0.8, label=label, ordinal=ordinal
+        )
+        return {
+            "cover": True,
+            "kind": kind,
+            "layer": layer,
+            "grain": grain_spec,
+            "start": start,
+            "end": end,
+            "evidence_ids": list(evidence_ids),
+            "payload": payload,
+            "confidence": confidence,
+        }
+
+    modality = draft.get("modality")
+    if modality not in _CONTENT_MODALITIES:
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: modality must be one of "
+            f"{sorted(_CONTENT_MODALITIES)}",
+        )
+    extents = [
+        (int(ev["t_start_ms"]), int(ev["t_end_ms"])) for ev in cited
+    ]
+    if not _span_in_intervals(extents, start, end):
+        raise ProtocolError(
+            "invalid",
+            f"{label}: observation {ordinal}: span [{start}, {end}] is "
+            "not contained in the cited evidence",
+        )
+    payload = dict(raw_payload or {})
+    if text is not None:
+        payload["text"] = text
+    confidence = _draft_confidence(
+        draft, 0.6, label=label, ordinal=ordinal
+    )
+    return {
+        "cover": False,
+        "kind": kind,
+        "layer": None,
+        "grain": None,
+        "modality": modality,
+        "start": start,
+        "end": end,
+        "evidence_ids": list(evidence_ids),
+        "payload": payload,
+        "confidence": confidence,
+    }
+
+
+def record_observations(
+    index: str | Path,
+    *,
+    run_id: int,
+    observations: list[dict],
+) -> dict:
+    """Validate all drafts, then record evidence-bound observations."""
+    index_path = Path(index)
+    label = str(index_path)
+    store = _open_store(index_path)
+    try:
+        try:
+            target = _normalize_run_id(run_id)
+        except ProtocolError as exc:
+            raise ProtocolError("invalid", f"{label}: {exc}") from exc
+        try:
+            config = store.get_run_config(target)
+        except StoreError as exc:
+            raise ProtocolError(
+                "invalid", f"{label}: unknown run {run_id}: {exc}"
+            ) from exc
+        if not isinstance(observations, list):
+            raise ProtocolError(
+                "invalid", f"{label}: observations must be a list"
+            )
+        duration = _coverage_duration(store)
+        served = {
+            str(row["id"]): row
+            for row in store.served_evidence_for_run(target)
+        }
+        shots = _digest_shots(_load_digest(store))
+        if not shots and duration > 0:
+            shots = [Shot(0, duration)]
+        plans = [
+            _validate_record_draft(
+                draft,
+                label=label,
+                ordinal=ordinal,
+                duration=duration,
+                served=served,
+                config=config,
+                shots=shots,
+            )
+            for ordinal, draft in enumerate(observations, start=1)
+        ]
+        perceiver = str(config.get("perceiver") or "unknown")
+        observation_ids: list[int] = []
+        evidence_count = 0
+        coverage_written: list[dict] = []
+        for plan in plans:
+            start = plan["start"]
+            end = plan["end"]
+            if plan["cover"]:
+                kind = plan["kind"]
+                layer = plan["layer"]
+                status = "complete" if kind == "cover" else "empty"
+                observation_id = store.add_observation(
+                    None,
+                    media_id=store.media_id,
+                    run_id=target,
+                    raw_t_start_ms=start,
+                    raw_t_end_ms=end,
+                    modality=layer,
+                    kind=kind,
+                    payload=plan["payload"],
+                    confidence=plan["confidence"],
+                    confidence_kind="model_score",
+                    extractor="perceiver",
+                    extractor_version="1",
+                    model=perceiver,
+                    time_precision="range",
+                    evidence_ids=plan["evidence_ids"],
+                )
+                reason = (
+                    f"perceiver {perceiver} "
+                    f"{'cover note' if kind == 'cover' else 'empty note'}"
+                )
+                store.add_coverage_segment(
+                    run_id=target,
+                    layer=layer,
+                    t_start_ms=start,
+                    t_end_ms=end,
+                    status=status,
+                    sampled_ms=end - start,
+                    observations_n=1,
+                    reason=reason,
+                    extractor="perceiver",
+                )
+                coverage_written.append({
+                    "layer": layer,
+                    "t_start_ms": start,
+                    "t_end_ms": end,
+                    "status": status,
+                })
+            else:
+                observation_id = store.add_observation(
+                    None,
+                    media_id=store.media_id,
+                    run_id=target,
+                    raw_t_start_ms=start,
+                    raw_t_end_ms=end,
+                    modality=plan["modality"],
+                    kind=plan["kind"],
+                    payload=plan["payload"],
+                    confidence=plan["confidence"],
+                    confidence_kind="model_score",
+                    extractor="perceiver",
+                    extractor_version="1",
+                    model=perceiver,
+                    time_precision="point" if start == end else "range",
+                    evidence_ids=plan["evidence_ids"],
+                )
+            observation_ids.append(observation_id)
+            evidence_count += len(dict.fromkeys(plan["evidence_ids"]))
+        store.index_search(target)
+        return {
+            "status": "success",
+            "observation_ids": observation_ids,
+            "evidence_count": evidence_count,
+            "coverage_written": coverage_written,
+        }
+    finally:
+        store.close()
+
+
+def verify_recorded(
+    index: str | Path, *, run_id: int | None = None
+) -> dict:
+    """Check recorded perceiver observations and their evidence links."""
+    store = _open_store(Path(index))
+    try:
+        target: int | None = None
+        if run_id is not None:
+            target = _normalize_run_id(run_id)
+            _require_run(store, target)
+        media_id = store.media_id
+        problems: list[dict] = []
+        checked = 0
+        ok = 0
+        with store._lock:
+            rows = store._conn.execute(
+                """
+                SELECT id, run_id, modality, kind, t_start_ms, t_end_ms
+                FROM observations
+                WHERE media_id = ? AND status = 'active'
+                  AND extractor = 'perceiver'
+                  AND (? IS NULL OR run_id = ?)
+                ORDER BY id
+                """,
+                (media_id, target, target),
+            ).fetchall()
+            for row in rows:
+                checked += 1
+                observation_id = int(row["id"])
+                issues: list[str] = []
+                links = [
+                    str(link["evidence_id"])
+                    for link in store._conn.execute(
+                        "SELECT evidence_id FROM observation_evidence "
+                        "WHERE observation_id = ?",
+                        (observation_id,),
+                    ).fetchall()
+                ]
+                kind = str(row["kind"])
+                if kind in _COVER_KINDS:
+                    expected = "complete" if kind == "cover" else "empty"
+                    segment = store._conn.execute(
+                        """
+                        SELECT 1 FROM coverage_segments
+                        WHERE media_id = ? AND run_id = ? AND layer = ?
+                          AND t_start_ms = ? AND t_end_ms = ? AND status = ?
+                        LIMIT 1
+                        """,
+                        (
+                            media_id,
+                            int(row["run_id"]),
+                            str(row["modality"]),
+                            int(row["t_start_ms"]),
+                            int(row["t_end_ms"]),
+                            expected,
+                        ),
+                    ).fetchone()
+                    if segment is None:
+                        issues.append(
+                            f"missing {expected} coverage segment for "
+                            f"{row['modality']} "
+                            f"[{row['t_start_ms']}, {row['t_end_ms']}]"
+                        )
+                elif not links:
+                    issues.append("no linked evidence")
+                for evidence_id in links:
+                    served = store._conn.execute(
+                        "SELECT 1 FROM served_evidence WHERE id = ?",
+                        (evidence_id,),
+                    ).fetchone()
+                    if served is None:
+                        issues.append(
+                            f"linked evidence not served: {evidence_id}"
+                        )
+                for issue in issues:
+                    problems.append({
+                        "observation_id": observation_id,
+                        "issue": issue,
+                    })
+                if not issues:
+                    ok += 1
+        return {
+            "status": "ok" if not problems else "issues",
+            "checked": checked,
+            "ok": ok,
+            "problems": problems,
+        }
+    finally:
+        store.close()
