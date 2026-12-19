@@ -244,12 +244,15 @@ once and leave a complete map in the shared index.
 - Statuses reuse the existing tuple (`missing/partial/complete/empty/skipped/
   error`):
   - `missing`: no exposure, no record.
-  - `partial`: exposure exists (sampled frames/window) but span not fully
-    perceived/recorded at declared granularity.
-  - `complete`: every moment of the span was exposed at the declared
-    granularity and the perceiver recorded a covering note (or observations
-    covering it); `empty` is a recorded "nothing there" for the span.
+  - `partial`: exposure exists (sampled frames/window) but no accepted cover
+    note yet at the declared granularity.
+  - `complete`: the layer's declared granularity covers the span via cited
+    served evidence and the perceiver recorded a covering note for it (see
+    builder-check resolution 1); `empty` is a recorded "nothing there" cover
+    note for the span.
   - `error`/`skipped` as today.
+- Granularity is per layer and declared in the job/run plan (default visual
+  `shots@1`, audio `continuous`; see resolution 1).
 - Coverage segments carry perceiver provenance; multi-run merges keep the
   best/recorded status per span with provenance list. `svaf_map` shows
   coverage %, per-layer gaps, and who perceived what. Budget exhaustion leaves
@@ -372,6 +375,87 @@ once and leave a complete map in the shared index.
   functional (legacy/co-pilot path).
 - Existing benchmark docs remain valid; v4 docs add the protocol + runner +
   eval.
+
+### Builder-check resolutions (controller calls, 2026-12-19)
+
+1. **Evidence extent and granularity.** Every served item has a kind and a
+   temporal extent: a single frame at `t` is a point `[t, t]`; an audio (or
+   video) clip is continuous `[a, b]`; a contact sheet is a sampled item with
+   declared decode samples (`t_start_ms=[first t]`, `t_end_ms=[last t]`,
+   `samples` count, `grain="sampled"`). Sampling is not continuous coverage.
+   The declared granularity of a scout/map plan is per layer and stored in the
+   job/run plan: default visual granularity = `shots@1` (≥ 1 representatively
+   timed served frame per shot in the span), audio granularity = `continuous`
+   (clip covers the span). `svaf_record` accepts two record classes:
+   (a) **content observations** whose span (or point `t`) must lie inside the
+   union of the temporal extents of the cited evidence ids (a point observation
+   may cite a point frame at exactly that `t`; a description of a shot must
+   cite served frame(s) inside the shot), and (b) **cover notes**
+   (`kind="cover"` or `"empty"`) for `[a, b]` on a layer, accepted only when
+   the cited evidence ids together cover `[a, b]` at that layer's declared
+   granularity. `complete`/`empty` coverage derives from accepted cover notes;
+   exposure alone (even full `continuous`) stays `partial` until a cover note
+   is recorded. A sheet alone never implies continuous coverage.
+
+2. **Scout `done` means planned layers complete.** A scout job plan lists the
+   layers it targets (default: `visual` when a video stream exists, `audio`
+   when an audio stream exists; `speech`/`text` are extra observations and do
+   not gate unless included in the plan). `svaf_scout_finish(status="done")` is
+   accepted only when every planned layer for the segment is `complete` or
+   `empty` from recorded coverage; otherwise the server coerces/stores
+   `partial` (or `failed`) with a reason. A video with audio whose driver
+   cannot hear audio cannot finish the `audio` layer as `done` unless a local
+   co-pilot (e.g. ASR for a planned `speech` layer, or explicit audio
+   perception) records via the same contract; the honest result is `partial`
+   with a gap. "Full map" = all layers in the job plan complete/empty.
+
+3. **Run identity in System A.** `svaf_open(source, perceiver="<model/version
+   string>", skill_version?)` creates (or reopens) an index and creates a run,
+   returning `{index, run_id}`. All sensing/recording primitives (`svaf_map`,
+   `svaf_frames`, `svaf_audio`, `svaf_search` optional, `svaf_record`) take an
+   explicit `run_id`; there is no hidden session run state. `svaf_scout_claim`
+   returns the segment's persistent `run_id`. Concurrent subagents each have
+   their own run; no exposure is shared implicitly.
+
+4. **Perceiver identity is declared provenance.** The caller declares
+   `perceiver` (model id/version) and optional `skill_version` when creating a
+   run; the store records it as self-declared provenance and never treats it
+   as authenticated. By default `svaf_record` only accepts evidence ids served
+   in the same `run_id`. Cross-run exposure citation is not allowed. A
+   segment's persistent run survives worker retry after lease expiry (re-claim
+   returns the same `run_id` so exposures/observations from the earlier attempt
+   remain valid). System B's answerer cites recorded observations/claims (which
+   already carry evidence) and, if it looks at new media, does so in its own
+   run.
+
+5. **Budgets: job-level + segment-level, enforcement per system.** A job has an
+   aggregate budget and each segment/attempt has a segment budget (`rounds`,
+   `media_items`, `audio_ms`, `tokens`, `seconds`, optional `cost`). The server
+   enforces media-serving caps for both systems (refusing further
+   `frames`/`audio`/digest serves with a structured `budget_exhausted` error);
+   for System B it additionally reserves/checks rounds/tokens/cost atomically
+   around every model call. System A cannot see model calls: its token/round
+   usage is worker-reported on `finish` (trusted, informational) while media
+   caps are server-enforced. On exhaustion a segment ends `partial`/`skipped`
+   with reason `budget_exhausted`; a job whose budget is exhausted ends
+   `partial` with remaining queued segments `skipped`.
+
+6. **Runner job ownership and restart.** Jobs are persistent; the processing
+   Runner instance (server or CLI run) must hold a job-level owner lease
+   (`owner_id`, heartbeat, expiry) before running the worker pool and before
+   finalising the job; only the owner may finalise. Segment leases remain the
+   unit of work. After a crash/restart no process auto-starts from `GET`; a
+   new `POST /v1/scout`/`svaf run` resumes an existing job by acquiring the
+   expired owner lease, or an explicit `svaf job resume <job_id>` / server
+   sweeper (opt-in) does so. `GET /v1/jobs/{id}` is read-only and reports
+   stale owners as recoverable.
+
+7. **`mode` is exclusive ownership.** Runner workers claim only `mode="runner"`
+   jobs; System A scout helpers claim only `mode="external"` jobs. A runner
+   never picks up an external job (no surprise model costs), and external
+   workers never join a runner job. Interoperability happens through the
+   shared index/map and new jobs on the same index, not through cross-mode
+   claims.
 
 ## Touchpoints (expected)
 
