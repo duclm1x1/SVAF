@@ -102,7 +102,7 @@ the ingest/CLI/MCP round-trips. OCR assertions skip when `rapidocr` is absent.
 
 ## 🚀 Usage
 
-## Quick start (v2, recommended)
+## Quick start (v2/v3 legacy co-pilot)
 
 ```bash
 pip install ".[mcp]"                 # or: pip install ".[mcp,neural,sound,oauth]"
@@ -124,7 +124,7 @@ docker compose up --build
 See [docs/PRODUCTIZATION.md](docs/PRODUCTIZATION.md) for auth, hosted clients
 and the OpenAI/Gemini schemas.
 
-The canonical MCP flow is `svaf_ingest` → `svaf_read`. `svaf_ingest` defaults
+The legacy v3 co-pilot MCP flow is `svaf_ingest` → `svaf_read`. `svaf_ingest` defaults
 to `depth="read"` (a fast skeleton: shots, word ASR, subtitles, audio
 activity); `svaf_read` returns a token-budgeted `<video_content>` block with
 timestamps, citations, coverage and a `not_run:` line naming layers that can be
@@ -284,7 +284,7 @@ The v3 tools are legacy/co-pilot compatibility; their canonical subset is
 `svaf_vision_manifest`, `svaf_apply_vision` and `svaf_clip_video`. See
 [docs/MCP.md](docs/MCP.md).
 
-### v2 full-context index (canonical)
+### v2 full-context index (legacy v3 index)
 
 The v2 storage foundation is available alongside v1. It stores a video as a
 SQLite `.svaf` index with intervals, observations, evidence, runs and a

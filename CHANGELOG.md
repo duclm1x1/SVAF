@@ -58,9 +58,10 @@
   legacy/co-pilot compatibility.
 
 ### Fixed
-- The v4 eval scorer gates gaps per layer, matches terms on word boundaries
-  (`3` does not match `3000`) and turns protocol errors into scored results
-  instead of crashing the run.
+- Found during v4 development, before this release: the new v4 eval scorer gates
+  gaps per layer, matches terms on word boundaries (`3` does not match `3000`)
+  and reports protocol errors as scored results instead of crashing the run.
+  No 3.1.0 behaviour changed.
 
 ### Notes
 - The v4 accuracy eval needs an independently authored question set (see
