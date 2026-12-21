@@ -202,6 +202,9 @@ non-independent seed, so no v4 accuracy figure is claimed.
 
 Read the full design in [docs/MODEL-AS-PERCEIVER.md](docs/MODEL-AS-PERCEIVER.md),
 [docs/SVAF-RUNNER.md](docs/SVAF-RUNNER.md) and [docs/EVAL-v4.md](docs/EVAL-v4.md).
+Protocol latency/token measurements (no model calls) are in
+[docs/V4-PERFORMANCE.md](docs/V4-PERFORMANCE.md); reproduce them with
+`python python/svaf_bench_v4.py`.
 
 ### Fast read (default)
 

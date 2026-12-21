@@ -106,3 +106,10 @@ def test_productization_doc_is_v4():
 def test_readme_has_no_stale_wave_one_claim():
     text = _read("README.md")
     assert "Wave 1 is storage + v1 bridge only" not in text
+
+
+def test_v4_performance_report_is_linked_and_present():
+    assert "docs/V4-PERFORMANCE.md" in _read("README.md")
+    report = _read("docs/V4-PERFORMANCE.md")
+    for needle in ["svaf_bench_v4.py", "open_cold", "map_brief", "map_rich", "frames_points", "Limitations"]:
+        assert needle in report, needle

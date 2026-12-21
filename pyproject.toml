@@ -72,6 +72,7 @@ py-modules = [
   "svaf_answer",
   "svaf_asr",
   "svaf_bench_fastread",
+  "svaf_bench_v4",
   "svaf_cli",
   "svaf_context",
   "svaf_converter",
