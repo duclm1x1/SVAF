@@ -7,21 +7,17 @@ import json
 from pathlib import Path
 
 CANONICAL = [
-    "svaf_ingest",
-    "svaf_ingest_async",
-    "svaf_job_status",
-    "svaf_read",
-    "svaf_look",
-    "svaf_query_video",
-    "svaf_answer",
-    "svaf_zoom_video",
-    "svaf_verify_video",
-    "svaf_coverage",
-    "svaf_build_tracks",
-    "svaf_tracks",
-    "svaf_vision_manifest",
-    "svaf_apply_vision",
-    "svaf_clip_video",
+    "svaf_open",
+    "svaf_map",
+    "svaf_frames",
+    "svaf_audio",
+    "svaf_search",
+    "svaf_record",
+    "svaf_verify",
+    "svaf_scout_start",
+    "svaf_scout_claim",
+    "svaf_scout_finish",
+    "svaf_scout_status",
 ]
 
 

@@ -93,3 +93,16 @@ def test_package_and_plugin_versions_are_4_0_0():
 
 def test_mcp_server_reports_4_0_0():
     assert 'version="4.0.0"' in _read("python/svaf_mcp_server.py")
+
+
+def test_productization_doc_is_v4():
+    text = _read("docs/PRODUCTIZATION.md")
+    for needle in ["v4.0.0", "System A", "System B", "svaf protocol", "svaf run", "35", "458"]:
+        assert needle in text, needle
+    for stale in ["v3.1.0", "192 tests", "canonical LLM surface is `svaf_read`"]:
+        assert stale not in text, stale
+
+
+def test_readme_has_no_stale_wave_one_claim():
+    text = _read("README.md")
+    assert "Wave 1 is storage + v1 bridge only" not in text

@@ -506,7 +506,7 @@ MCP resources (read-only, bounded; timeline returns `truncated`/`next_cursor`):
 - `svaf://{index_id}/coverage`
 - `svaf://{index_id}/timeline/{from_ms}-{to_ms}`
 
-Wave 1 is storage + v1 bridge only: no v2 extractors or query planner yet.
+The v2 storage, extractors, graph and query planner are implemented as described above.
 `.svaf` uses WAL; copy it with `SVAFStore.pack()` / checkpoint, not by copying
 the main file while it is open. See `docs/ARCHITECTURE.md` and
 `docs/BLUEPRINT-SVAF-v2.md` for the full design.
