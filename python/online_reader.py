@@ -4,6 +4,8 @@ Detects URL type and resolves to FFmpeg-compatible input source.
 Supports: Facebook, YouTube, TikTok, Twitter, HLS, DASH, direct HTTP.
 """
 
+import importlib.util
+import os
 import re
 import subprocess
 import json
@@ -57,17 +59,36 @@ def get_ffmpeg_input(url: str) -> tuple[str, bool]:
     return url, False
 
 
+def _yt_dlp_command() -> list[str]:
+    """Return the command prefix for yt-dlp.
+
+    Prefers an executable on PATH, then the one installed next to the running
+    interpreter (venv Scripts/bin), then the importable ``yt_dlp`` module.
+    """
+    exe = shutil.which("yt-dlp")
+    if exe:
+        return [exe]
+    candidate = os.path.join(
+        os.path.dirname(sys.executable),
+        "yt-dlp.exe" if os.name == "nt" else "yt-dlp",
+    )
+    if os.path.exists(candidate):
+        return [candidate]
+    if importlib.util.find_spec("yt_dlp") is not None:
+        return [sys.executable, "-m", "yt_dlp"]
+    raise RuntimeError("yt-dlp not found. Run: pip install yt-dlp")
+
+
 def _download_social(url: str) -> tuple[str, bool]:
     """Download social media video to temp file with merged audio+video."""
-    import tempfile, os
-    if not shutil.which("yt-dlp"):
-        raise RuntimeError("yt-dlp not found. Run: pip install yt-dlp")
+    import tempfile
+    command = _yt_dlp_command()
 
     tmp_dir = tempfile.mkdtemp(prefix="svaf_")
     tmp_path = os.path.join(tmp_dir, "video.mp4")
 
     cmd = [
-        "yt-dlp",
+        *command,
         "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best",
         "--merge-output-format", "mp4",
         "--no-playlist",
