@@ -19,6 +19,13 @@
   (37 tools total: 11 v4 protocol + 24 v3 + 2 code-video).
 - `docs/CODE-VIDEO.md` and `test/test_codevideo.py`.
 
+### Fixed
+- `online_reader._download_social` now passes `--js-runtimes node` to yt-dlp
+  when Node.js is on `PATH`, fixing YouTube downloads that fail with HTTP 403
+  ("YouTube extraction without a JS runtime has been deprecated").
+- `svaf codevideo analyze` accepts a `.svaf` index whose stored media path is a
+  URL and resolves it through `online_reader` (same as video/URL sources).
+
 ### Changed
 - Version bumped 4.0.0 to 4.1.0 (`pyproject.toml`, `package.json`,
   `dive-plugin.json`, MCP server version, `docker-compose.yml` image tag) and

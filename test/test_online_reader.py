@@ -67,6 +67,11 @@ def test_download_social_uses_resolved_command(monkeypatch, tmp_path):
         return Result()
 
     monkeypatch.setattr(online_reader, "_yt_dlp_command", lambda: ["C:/tools/yt-dlp.exe"])
+    monkeypatch.setattr(
+        online_reader.shutil,
+        "which",
+        lambda name: "C:/Program Files/nodejs/node.exe" if name == "node" else None,
+    )
     monkeypatch.setattr(online_reader.subprocess, "run", fake_run)
     monkeypatch.setattr(tempfile, "mkdtemp", lambda prefix="": str(tmp_path))
 
@@ -77,3 +82,29 @@ def test_download_social_uses_resolved_command(monkeypatch, tmp_path):
     assert seen["cmd"][0] == "C:/tools/yt-dlp.exe"
     assert seen["cmd"][-1] == "https://example.com/watch?v=1"
     assert "--merge-output-format" in seen["cmd"]
+    assert "--js-runtimes" in seen["cmd"]
+    assert seen["cmd"][seen["cmd"].index("--js-runtimes") + 1] == "node"
+
+
+def test_download_social_omits_js_runtime_without_node(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        out = cmd[cmd.index("-o") + 1]
+        with open(out, "wb") as handle:
+            handle.write(b"video")
+
+        class Result:
+            returncode = 0
+            stderr = ""
+
+        return Result()
+
+    monkeypatch.setattr(online_reader, "_yt_dlp_command", lambda: ["C:/tools/yt-dlp.exe"])
+    monkeypatch.setattr(online_reader.shutil, "which", lambda name: None)
+    monkeypatch.setattr(online_reader.subprocess, "run", fake_run)
+    monkeypatch.setattr(tempfile, "mkdtemp", lambda prefix="": str(tmp_path))
+
+    online_reader._download_social("https://example.com/watch?v=2")
+    assert "--js-runtimes" not in seen["cmd"]

@@ -93,8 +93,11 @@ def _download_social(url: str) -> tuple[str, bool]:
         "--merge-output-format", "mp4",
         "--no-playlist",
         "-o", tmp_path,
-        url,
     ]
+    # YouTube now needs a JavaScript runtime to solve its challenges (yt-dlp EJS).
+    if shutil.which("node"):
+        cmd += ["--js-runtimes", "node"]
+    cmd.append(url)
     print(f"[SVAF][online] Downloading via yt-dlp...", file=sys.stderr)
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     if result.returncode != 0:
