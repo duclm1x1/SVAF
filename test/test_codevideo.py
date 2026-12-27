@@ -174,6 +174,19 @@ def test_inspect_window_creates_grid_and_slow_clip(tmp_path):
     assert info.value.code == "invalid_window"
 
 
+def test_compact_digest_shortens_long_pending_audit_list():
+    short = "Audit state: auditors=['signal_probe'] | pending=[1, 2, 3]"
+    assert cv._compact_digest(short) == short
+    long_line = "Audit state: auditors=['signal_probe'] | pending=[" + ", ".join(
+        str(i) for i in range(1, 556)
+    ) + "]\nClips:"
+    compact = cv._compact_digest(long_line)
+    assert "pending=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ... 555 total]" in compact
+    assert "555, 554" not in compact
+    assert len(compact) < 200
+    assert compact.endswith("\nClips:")
+
+
 def test_search_ecosystem_offline_track():
     result = cv.search_ecosystem("video", track="engines", limit=3, lang="en")
     assert result["status"] == "success"

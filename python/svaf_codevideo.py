@@ -170,6 +170,21 @@ def _file_or_none(path: Path) -> str | None:
     return str(path) if path.is_file() else None
 
 
+_PENDING_RE = re.compile(r"(pending=\[)([^\]]*)(\])")
+
+
+def _compact_digest(text: str) -> str:
+    """Shorten the upstream ``pending=[1, 2, ...]`` audit list on long videos."""
+    def repl(match: re.Match) -> str:
+        items = [item.strip() for item in match.group(2).split(",") if item.strip()]
+        if len(items) <= 12:
+            return match.group(0)
+        head = ", ".join(items[:10])
+        return f"{match.group(1)}{head}, ... {len(items)} total{match.group(3)}"
+
+    return _PENDING_RE.sub(repl, text)
+
+
 def digest(output_dir: str | Path, *, lang: str | None = None) -> str:
     """Run the vendored analyzer's compact ``digest`` on an analyze output dir."""
     out = Path(output_dir).expanduser()
@@ -245,7 +260,7 @@ def _summarize(
         "clip_count": len(clips),
         "clips": clips,
         "files": files,
-        "digest": digest_text,
+        "digest": _compact_digest(digest_text),
     }
 
 

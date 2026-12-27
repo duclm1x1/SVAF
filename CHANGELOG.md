@@ -27,6 +27,9 @@
   URL and resolves it through `online_reader` (same as video/URL sources).
 
 ### Changed
+- `svaf_codevideo_analyze`'s returned `digest` compacts the upstream
+  `pending=[...]` audit list for long videos (555 clips stays one short line
+  instead of ~87 KB).
 - Version bumped 4.0.0 to 4.1.0 (`pyproject.toml`, `package.json`,
   `dive-plugin.json`, MCP server version, `docker-compose.yml` image tag) and
   docs/tests updated for 37 MCP tools.
