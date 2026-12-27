@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.3.0 - 2026-12-27
+
+### Added
+- MCP tool **`svaf_pipeline`** (calls `svaf_e2e.run_pipeline`): run acquire →
+  ingest-v2 (depth=read) → codevideo analyze on a video path/URL from any MCP
+  client and get the aggregated `svaf-pipeline/1` JSON (steps + artifacts).
+  Arguments: `source` (required), `output_dir` (default
+  `<SVAF_DIR>/pipeline/<slug>`), `lang` (default `en`), `profile` (default
+  `balanced`), `cut_sensitivity` (0.30), `min_clip` (0.35), `timeout` (1800 s).
+  MCP server now exposes **38 tools** (11 v4 + 24 v3 + 3 code-video/pipeline).
+- `test_e2e_pipeline.py` now also tests `svaf_pipeline` through the in-memory
+  MCP client.
+
+### Changed
+- Version bumped 4.2.0 to 4.3.0 (`pyproject.toml`, `package.json`,
+  `dive-plugin.json`, MCP server version, `docker-compose.yml` image);
+  docs, MCP tool counts and tests updated.
+
 ## 4.2.0 - 2026-12-27
 
 ### Added

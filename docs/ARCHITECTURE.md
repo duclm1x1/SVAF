@@ -75,7 +75,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_reader.py` | Query interface: `seek`, `search`, `summarize`, `to_prompt` |
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
-| `python/svaf_mcp_server.py` | MCP server exposing 37 tools: 11 v4 protocol + 24 v3 legacy + 2 code-video (MCP SDK 2.x) |
+| `python/svaf_mcp_server.py` | MCP server exposing 38 tools: 11 v4 protocol + 24 v3 legacy + 3 code-video/pipeline (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
 | `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |

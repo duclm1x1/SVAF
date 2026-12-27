@@ -22,7 +22,7 @@ def test_readme_documents_v4_two_systems():
     text = _read("README.md")
     lowered = text.lower()
     assert "model-as-perceiver" in lowered
-    assert "Release-v4.2.0" in text
+    assert "Release-v4.3.0" in text
     for needle in [
         "svaf_open",
         "svaf_scout_start",
@@ -35,7 +35,7 @@ def test_readme_documents_v4_two_systems():
         "svaf run",
         "svaf protocol",
         "skills/svaf-scout/SKILL.md",
-        "37 tools",
+        "38 tools",
         "docs/MODEL-AS-PERCEIVER.md",
         "docs/SVAF-RUNNER.md",
         "docs/EVAL-v4.md",
@@ -66,12 +66,12 @@ def test_architecture_doc_lists_v4_modules_and_schema():
         assert needle in text, needle
 
 
-def test_changelog_has_4_2_0_section_on_top():
+def test_changelog_has_4_3_0_section_on_top():
     text = _read("CHANGELOG.md")
     match = re.search(r"^## (\S+)", text, re.MULTILINE)
     assert match is not None
-    assert match.group(1) == "4.2.0"
-    assert text.index("## 4.2.0") < text.index("## 4.1.0")
+    assert match.group(1) == "4.3.0"
+    assert text.index("## 4.3.0") < text.index("## 4.2.0")
 
 
 def test_release_notes_exist():
@@ -97,7 +97,7 @@ def test_codevideo_doc_is_linked_and_present():
 
 def test_pyproject_version_and_v4_modules():
     data = tomllib.loads(_read("pyproject.toml"))
-    assert data["project"]["version"] == "4.2.0"
+    assert data["project"]["version"] == "4.3.0"
     py_modules = data["tool"]["setuptools"]["py-modules"]
     for module in V4_MODULES + ["svaf_codevideo", "svaf_e2e"]:
         assert module in py_modules, module
@@ -112,6 +112,7 @@ def test_full_pipeline_doc_is_linked_and_present():
         "svaf-pipeline/1",
         "svaf_e2e.py",
         "pipeline.json",
+        "svaf_pipeline",
         "acquire",
         "ingest-v2",
         "codevideo",
@@ -119,19 +120,19 @@ def test_full_pipeline_doc_is_linked_and_present():
         assert needle in doc, needle
 
 
-def test_package_and_plugin_versions_are_4_2_0():
-    assert json.loads(_read("package.json"))["version"] == "4.2.0"
-    assert json.loads(_read("dive-plugin.json"))["version"] == "4.2.0"
-    assert "image: svaf:4.2.0" in _read("docker-compose.yml")
+def test_package_and_plugin_versions_are_4_3_0():
+    assert json.loads(_read("package.json"))["version"] == "4.3.0"
+    assert json.loads(_read("dive-plugin.json"))["version"] == "4.3.0"
+    assert "image: svaf:4.3.0" in _read("docker-compose.yml")
 
 
-def test_mcp_server_reports_4_2_0():
-    assert 'version="4.2.0"' in _read("python/svaf_mcp_server.py")
+def test_mcp_server_reports_4_3_0():
+    assert 'version="4.3.0"' in _read("python/svaf_mcp_server.py")
 
 
 def test_productization_doc_is_v4():
     text = _read("docs/PRODUCTIZATION.md")
-    for needle in ["v4.2.0", "System A", "System B", "svaf protocol", "svaf run", "37", "458"]:
+    for needle in ["v4.3.0", "System A", "System B", "svaf protocol", "svaf run", "38", "458"]:
         assert needle in text, needle
     for stale in ["v3.1.0", "192 tests", "canonical LLM surface is `svaf_read`"]:
         assert stale not in text, stale

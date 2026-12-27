@@ -1,5 +1,6 @@
 """Tests for the one-command pipeline: acquire -> ingest-v2 -> codevideo."""
 
+import asyncio
 import json
 import shutil
 from pathlib import Path
@@ -139,6 +140,46 @@ def test_cli_pipeline_prints_json(tmp_path, capsys):
     assert payload["steps"]["codevideo"]["clip_count"] == 3
     assert Path(payload["artifacts"]["viewer"]).is_file()
     assert (out / "pipeline.json").is_file()
+
+
+@needs_ffmpeg
+def test_mcp_svaf_pipeline_tool(tmp_path):
+    from mcp.client import Client
+
+    import svaf_mcp_server
+
+    async def scenario():
+        async with Client(svaf_mcp_server.mcp) as client:
+            listed = await client.list_tools()
+            names = {tool.name for tool in listed.tools}
+            result = await client.call_tool(
+                "svaf_pipeline",
+                {
+                    "source": str(FIXTURE),
+                    "output_dir": str(tmp_path / "mcp"),
+                    "lang": "en",
+                },
+            )
+            error = await client.call_tool(
+                "svaf_pipeline",
+                {"source": str(tmp_path / "missing.mp4")},
+            )
+            return names, result, error
+
+    names, result, error = asyncio.run(scenario())
+    assert "svaf_pipeline" in names
+    assert len(names) == 38
+    doc = json.loads(result.content[0].text)
+    assert doc["status"] == "success"
+    assert doc["schema"] == "svaf-pipeline/1"
+    assert doc["steps"]["ingest"]["shots"] == 3
+    assert doc["steps"]["codevideo"]["clip_count"] == 3
+    assert Path(doc["artifacts"]["dossier"]).is_file()
+    assert Path(doc["artifacts"]["viewer"]).is_file()
+    assert (tmp_path / "mcp" / "pipeline.json").is_file()
+    error_doc = json.loads(error.content[0].text)
+    assert error_doc["status"] == "error"
+    assert error_doc["code"] == "invalid_source"
 
 
 def test_cli_pipeline_missing_source_returns_typed_error(tmp_path, capsys):

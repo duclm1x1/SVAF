@@ -71,6 +71,10 @@ Default output directory: `<SVAF_OUTPUT_DIR or repo/output>/codevideo/<source-st
 | `svaf_codevideo_analyze` | no | `source` (required; video path/URL, `.svaf` index or `.svaf.json`), `output_dir`, `lang` (default `en`), `cut_sensitivity` (0.30), `min_clip` (0.35) |
 | `svaf_codevideo_search` | yes | `query`, `track`, `live` (default false), `min_stars`, `limit` (default 20), `lang` |
 
+For the one-video end-to-end flow, the MCP tool `svaf_pipeline` runs
+acquire → ingest-v2 → codevideo and returns one summary JSON; see
+[FULL-PIPELINE.md](FULL-PIPELINE.md).
+
 Both return JSON. `svaf_codevideo_analyze` returns `status`, `schema`
 (`svaf-codevideo/1`), `source`, `media`, `output_dir`, `duration_s`, `fps`,
 `width`, `height`, `has_audio`, `bpm_est`, `clip_count`, compact `clips`

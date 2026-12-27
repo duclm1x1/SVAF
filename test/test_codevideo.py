@@ -250,7 +250,7 @@ def test_mcp_codevideo_tools(tmp_path):
     names, searched, analyzed = asyncio.run(scenario())
     assert "svaf_codevideo_analyze" in names
     assert "svaf_codevideo_search" in names
-    assert len(names) == 37
+    assert len(names) == 38
     search_doc = json.loads(searched.content[0].text)
     assert search_doc["status"] == "success"
     assert search_doc["index"]["mode"] == "offline"

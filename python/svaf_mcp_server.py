@@ -62,7 +62,7 @@ VISION_MODEL = os.environ.get("SVAF_VISION_MODEL", "claude-haiku-4-5-20251001")
 
 mcp = MCPServer(
     "svaf_mcp",
-    version="4.2.0",
+    version="4.3.0",
     subscriptions=False,
     instructions=(
         "SVAF turns video into a cited v2 evidence index. Call `svaf_ingest` "
@@ -79,7 +79,9 @@ mcp = MCPServer(
         "`svaf_scout_claim`, `svaf_scout_finish` and `svaf_scout_status`. "
         "For shot-by-shot code-video forensics, DOSSIER/viewer reports and "
         "prompt reverse-engineering use `svaf_codevideo_analyze`; for the "
-        "curated open-source video ecosystem use `svaf_codevideo_search`."
+        "curated open-source video ecosystem use `svaf_codevideo_search`. "
+        "For one video end to end (acquire -> ingest-v2 -> codevideo) call "
+        "`svaf_pipeline`."
     ),
 )
 
@@ -2374,6 +2376,83 @@ async def svaf_codevideo_search(
             lang=lang,
         )
     except CodeVideoError as exc:
+        return json.dumps(
+            {"status": "error", "error": str(exc), "code": exc.code},
+            ensure_ascii=False,
+        )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_pipeline",
+    annotations=ToolAnnotations(
+        title="SVAF End-to-End Video Pipeline",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def svaf_pipeline(
+    source: Annotated[
+        str,
+        Field(min_length=3, description="Video path or URL."),
+    ],
+    output_dir: Annotated[
+        Optional[str],
+        Field(
+            description=(
+                "Run directory. Defaults to <SVAF_DIR>/pipeline/<slug>; "
+                "URL media is kept in <run>/media/."
+            )
+        ),
+    ] = None,
+    lang: Annotated[
+        Optional[str],
+        Field(description="Code-video report language: zh-CN|zh-TW|en|es|ru|ja."),
+    ] = "en",
+    profile: Annotated[
+        Literal["fast", "balanced", "max"],
+        Field(description="ingest-v2 profile (default balanced)."),
+    ] = "balanced",
+    cut_sensitivity: Annotated[
+        float,
+        Field(ge=0.05, le=0.95, description="Scene cut threshold (default 0.30)."),
+    ] = 0.30,
+    min_clip: Annotated[
+        float,
+        Field(ge=0.1, le=10.0, description="Minimum clip duration in seconds (default 0.35)."),
+    ] = 0.35,
+    timeout: Annotated[
+        float,
+        Field(gt=0, description="Code-video analyze timeout in seconds (default 1800)."),
+    ] = 1800,
+) -> str:
+    """Run the full one-video pipeline: acquire -> ingest-v2 -> codevideo.
+
+    Downloads URL sources once with yt-dlp (kept under <output_dir>/media/),
+    builds a v3 index (depth=read) and a code-video DOSSIER/viewer report, then
+    returns one JSON summary (`schema: svaf-pipeline/1`) with per-stage status,
+    timings and every artifact path. Also writes <output_dir>/pipeline.json.
+    No model calls. Long 1080p videos can take minutes; raise `timeout`.
+    """
+    import svaf_e2e
+
+    try:
+        run_dir = output_dir or str(
+            SVAF_DIR / "pipeline" / svaf_e2e.source_slug(source)
+        )
+        result = await asyncio.to_thread(
+            svaf_e2e.run_pipeline,
+            source,
+            run_dir,
+            lang=lang,
+            profile=profile,
+            cut_sensitivity=cut_sensitivity,
+            min_clip=min_clip,
+            codevideo_timeout=timeout,
+        )
+    except svaf_e2e.PipelineError as exc:
         return json.dumps(
             {"status": "error", "error": str(exc), "code": exc.code},
             ensure_ascii=False,

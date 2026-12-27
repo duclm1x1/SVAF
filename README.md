@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v4.2.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v4.3.0-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -278,9 +278,9 @@ python python/svaf_mcp_server.py --http --port 9000
 
 Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-The server exposes 37 tools with flat arguments: 11 v4 protocol tools (see
+The server exposes 38 tools with flat arguments: 11 v4 protocol tools (see
 [Model-as-perceiver](#model-as-perceiver-v4-two-parallel-systems)), 24 v3 tools
-and 2 code-video tools (`svaf_codevideo_analyze`, `svaf_codevideo_search`).
+and 3 code-video/pipeline tools (`svaf_codevideo_analyze`, `svaf_codevideo_search`, `svaf_pipeline`).
 The v3 tools are legacy/co-pilot compatibility; their canonical subset is
 `svaf_ingest`, `svaf_ingest_async`, `svaf_job_status`, `svaf_read`, `svaf_look`,
 `svaf_perceive_window`, `svaf_query_video`, `svaf_answer`, `svaf_zoom_video`,

@@ -1,6 +1,6 @@
 # Productization — install, host, connect any LLM
 
-SVAF v4.2.0 ships as a Python package, a wheel, a Docker image, a CLI and an MCP
+SVAF v4.3.0 ships as a Python package, a wheel, a Docker image, a CLI and an MCP
 server. Two parallel systems share one `.svaf` index:
 
 - **System A — protocol (no SVAF model keys).** The calling harness's own model
@@ -10,8 +10,8 @@ server. Two parallel systems share one `.svaf` index:
   `svaf_model` / `svaf_runner`, exposed as `svaf run|scout|job` and HTTP
   `/v1/read`, `/v1/scout`, `/v1/jobs/{job_id}`.
 
-The MCP server exposes 37 tools: the 11 v4 protocol tools, the 24 legacy v3
-co-pilot tools and 2 code-video forensics tools (`svaf_codevideo_analyze`, `svaf_codevideo_search`). The legacy v3 flow (`svaf_ingest` → `svaf_read`) remains
+The MCP server exposes 38 tools: the 11 v4 protocol tools, the 24 legacy v3
+co-pilot tools and 3 code-video/pipeline tools (`svaf_codevideo_analyze`, `svaf_codevideo_search`, `svaf_pipeline`). The legacy v3 flow (`svaf_ingest` → `svaf_read`) remains
 available for compatibility; new work should start with the v4 protocol.
 
 ## Install
@@ -148,7 +148,7 @@ remains available alongside the v4 protocol.
 - `pytest -q` → **458 passed** (verified 2026-12-21 on Windows, Python 3.13.18,
   FFmpeg N-127579; the first cold run hit one 60s `ffprobe` timeout, and the
   clean full rerun passed in 971.72s).
-- wheel build (`svaf-4.2.0-py3-none-any.whl`) + console-script smoke test.
+- wheel build (`svaf-4.3.0-py3-none-any.whl`) + console-script smoke test.
 - HTTP 401 without bearer token; 200 with token; OAuth JWT + metadata tests.
 - inline MCP image content smoke test.
 - `svaf_look` image content + action-track tests.

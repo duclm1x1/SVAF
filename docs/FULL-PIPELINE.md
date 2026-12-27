@@ -47,6 +47,15 @@ with codes `invalid_source`, `invalid_language`, `invalid_profile`,
 `acquire_failed`, `ingest_failed`, and the code-video codes (`invalid_output`,
 `timeout`, ...).
 
+### MCP (`svaf_pipeline`)
+
+`svaf_pipeline(source, output_dir=None, lang="en", profile="balanced", cut_sensitivity=0.30, min_clip=0.35, timeout=1800)`
+calls `svaf_e2e.run_pipeline` from any MCP client (for example OpenCode Code
+Mode: `tools.svaf.svaf_pipeline({...})`) and returns the same JSON. When
+`output_dir` is omitted it uses `<SVAF_DIR>/pipeline/<slug>`. Errors come back as
+`{"status":"error","error":"...","code":"..."}` (for example `invalid_source`,
+`invalid_language`, `acquire_failed`, `ingest_failed`).
+
 ## Output layout
 
 ```text

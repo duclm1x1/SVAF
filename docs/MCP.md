@@ -33,16 +33,18 @@ The v4 protocol is also available as `svaf protocol <subcommand>` in the CLI
 (`open`, `map`, `frames`, `audio`, `search`, `record`, `verify`, `scout-start`,
 `scout-claim`, `scout-finish`, `scout-status`).
 
-## Code-video forensics tools (vendored `video-code-studio` skill)
+## Code-video forensics and pipeline tools (vendored `video-code-studio` skill)
 
-These 2 tools wrap the vendored MIT skill `skills/video-code-studio/`
-(upstream `zhenbai123/GPT-code-video-skills`, pinned commit `7121f95`). No model
-calls. Details: [CODE-VIDEO.md](CODE-VIDEO.md).
+These 3 tools wrap the vendored MIT skill `skills/video-code-studio/`
+(upstream `zhenbai123/GPT-code-video-skills`, pinned commit `7121f95`) and the
+end-to-end pipeline. No model calls. Details: [CODE-VIDEO.md](CODE-VIDEO.md)
+and [FULL-PIPELINE.md](FULL-PIPELINE.md).
 
 | Tool | Read-only | Arguments |
 |---|---|---|
 | `svaf_codevideo_analyze` | no | `source` (required; video path/URL, `.svaf` index or `.svaf.json`), `output_dir` (default `<output>/codevideo/<stem>`), `lang` (`zh-CN|zh-TW|en|es|ru|ja`, default `en`), `cut_sensitivity` (default 0.30), `min_clip` (default 0.35). Runs shot-by-shot signal forensics and writes `DOSSIER.md`, `analysis/*.md`, `contact_sheet.jpg`, `waveform.png`, per-clip tri-frames, `viewer.html` and prompt specs; returns JSON paths + clip metrics + digest. |
 | `svaf_codevideo_search` | yes | `query`, `track` (`engines|motion|promo|explainer|editing|shorts|animation|audio_avatar`), `live` (default false; GitHub), `min_stars`, `limit` (default 20), `lang`. Searches the curated 8-track open-source video ecosystem index. |
+| `svaf_pipeline` | no | `source` (required; video path/URL), `output_dir` (default `<SVAF_DIR>/pipeline/<slug>`), `lang` (default `en`), `profile` (`fast|balanced|max`, default `balanced`), `cut_sensitivity` (0.30), `min_clip` (0.35), `timeout` (1800 s). Runs acquire → ingest-v2 (depth=read) → codevideo analyze and returns one `svaf-pipeline/1` JSON with steps, timings and all artifact paths; also writes `<output_dir>/pipeline.json`. |
 
 CLI counterparts: `svaf codevideo analyze|digest|inspect-window|search`.
 
