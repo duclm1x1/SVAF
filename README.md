@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v4.1.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v4.2.0-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -309,6 +309,19 @@ svaf codevideo search "remotion" --track engines --lang en
 
 MCP tools: `svaf_codevideo_analyze` and `svaf_codevideo_search`. See
 [docs/CODE-VIDEO.md](docs/CODE-VIDEO.md).
+
+### One-command full pipeline
+
+```bash
+svaf pipeline path/to/video.mp4          # acquire -> ingest-v2 (read) -> codevideo analyze
+svaf pipeline "https://..." -o output/pipeline/my-run --lang en
+```
+
+Returns one JSON summary (`schema: svaf-pipeline/1`) with per-stage status and
+timings plus every artifact path (`media`, `.svaf` index, `.svaf.json`
+projection, `DOSSIER.md`, `viewer.html`, `contact_sheet.jpg`, `waveform.png`,
+`analysis/`, `pipeline.json`). See
+[docs/FULL-PIPELINE.md](docs/FULL-PIPELINE.md).
 
 ### v2 full-context index (legacy v3 index)
 

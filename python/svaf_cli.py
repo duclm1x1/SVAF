@@ -1062,6 +1062,31 @@ def cmd_codevideo(args) -> int:
     return 0
 
 
+# ─── End-to-end pipeline (acquire -> ingest -> codevideo) ─────────────────────
+
+def cmd_pipeline(args) -> int:
+    import svaf_e2e
+
+    try:
+        result = svaf_e2e.run_pipeline(
+            args.source,
+            args.output_dir,
+            lang=args.lang,
+            profile=args.profile,
+            cut_sensitivity=args.cut_sensitivity,
+            min_clip=args.min_clip,
+            codevideo_timeout=args.timeout,
+        )
+    except svaf_e2e.PipelineError as exc:
+        _emit(
+            {"status": "error", "error": str(exc), "code": exc.code},
+            getattr(args, "pretty", False),
+        )
+        return 2
+    _emit(result, getattr(args, "pretty", False))
+    return 0
+
+
 # ─── Argument parsing ─────────────────────────────────────────────────────────
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1441,6 +1466,24 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-n", "--limit", type=int, default=20)
     sp.add_argument("--lang", default=None)
     sp.set_defaults(func=cmd_codevideo)
+
+    pl = sub.add_parser(
+        "pipeline",
+        help="End-to-end: acquire -> ingest-v2 (read) -> codevideo analyze (one JSON summary)",
+    )
+    pl.add_argument("source", help="Video path or URL")
+    pl.add_argument(
+        "-o",
+        "--output-dir",
+        default=None,
+        help="Output directory (default: <output>/pipeline/<slug>)",
+    )
+    pl.add_argument("--lang", default="en", help="Code-video report language: zh-CN|zh-TW|en|es|ru|ja")
+    pl.add_argument("--profile", choices=["fast", "balanced", "max"], default="balanced")
+    pl.add_argument("--cut-sensitivity", type=float, default=0.30)
+    pl.add_argument("--min-clip", type=float, default=0.35)
+    pl.add_argument("--timeout", type=float, default=1800, help="Code-video analyze timeout in seconds")
+    pl.set_defaults(func=cmd_pipeline)
 
     return p
 

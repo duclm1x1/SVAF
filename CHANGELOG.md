@@ -1,5 +1,30 @@
 # Changelog
 
+## 4.2.0 - 2026-12-27
+
+### Added
+- **One-command full pipeline:** `svaf pipeline <source> [--output-dir DIR] [--lang en]
+  [--profile balanced|fast|max] [--cut-sensitivity 0.30] [--min-clip 0.35]
+  [--timeout 1800]` runs **acquire → ingest-v2 (depth=read) → codevideo analyze**
+  on one video and returns one JSON document (`schema: svaf-pipeline/1`) listing
+  every artifact path plus per-stage status, timings and a compact code-video
+  digest. The same document is written to `<output_dir>/pipeline.json`.
+  - New module `python/svaf_e2e.py` (URL sources are acquired once through
+    `online_reader`/yt-dlp and kept in `<output_dir>/media/`; local files are
+    used in place; `.svaf`/`.svaf.json`/URL/video source resolution reuses the
+    code-video bridge).
+  - Default output root: `<SVAF_OUTPUT_DIR or repo/output>/pipeline/<slug>/`
+    with `media/`, `<name>.svaf` + `.svaf.json`, `codevideo/` (DOSSIER.md,
+    viewer.html, contact_sheet.jpg, waveform.png, analysis/*, frames/*) and
+    `pipeline.json`.
+  - `docs/FULL-PIPELINE.md` (stages, options, JSON schema, artifacts, Suits
+    timings) and `test/test_e2e_pipeline.py`.
+
+### Changed
+- Version bumped 4.1.0 to 4.2.0 (`pyproject.toml`, `package.json`,
+  `dive-plugin.json`, MCP server version, `docker-compose.yml` image tag);
+  docs/tests updated.
+
 ## 4.1.0 - 2026-12-27
 
 ### Added
