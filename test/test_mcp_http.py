@@ -59,7 +59,7 @@ def test_streamable_http_serves_the_same_nine_tools():
                 return await client.list_tools()
 
         tools = asyncio.run(scenario()).tools
-        assert len(tools) == 35
+        assert len(tools) == 37
         assert {tool.name for tool in tools} == {
             "svaf_ingest",
             "svaf_ingest_async",
@@ -96,6 +96,8 @@ def test_streamable_http_serves_the_same_nine_tools():
             "svaf_scout_claim",
             "svaf_scout_finish",
             "svaf_scout_status",
+            "svaf_codevideo_analyze",
+            "svaf_codevideo_search",
         }
     finally:
         process.terminate()

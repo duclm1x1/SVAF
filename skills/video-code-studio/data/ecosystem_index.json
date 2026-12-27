@@ -1,0 +1,523 @@
+{
+  "schema_version": "1.0",
+  "tracks": [
+    {
+      "id": "engines",
+      "icon": "🧱",
+      "zh": "核心渲染引擎",
+      "en": "Core Rendering Engines"
+    },
+    {
+      "id": "motion",
+      "icon": "🎞",
+      "zh": "动效与矢量排版",
+      "en": "Motion & Vector Graphics"
+    },
+    {
+      "id": "promo",
+      "icon": "📣",
+      "zh": "产品宣传与商业演示",
+      "en": "Product Promos & Demos"
+    },
+    {
+      "id": "explainer",
+      "icon": "🎓",
+      "zh": "科普与知识可视化",
+      "en": "Explainers & Visual Math"
+    },
+    {
+      "id": "editing",
+      "icon": "✂️",
+      "zh": "智能剪辑与字幕后期",
+      "en": "Smart Editing & Subtitles"
+    },
+    {
+      "id": "shorts",
+      "icon": "📱",
+      "zh": "短视频与社交竖屏",
+      "en": "Short-Form & Social Video"
+    },
+    {
+      "id": "animation",
+      "icon": "🎨",
+      "zh": "2D/3D 动画与开源生成",
+      "en": "2D/3D Animation & Open Gen"
+    },
+    {
+      "id": "audio_avatar",
+      "icon": "🎙",
+      "zh": "语音、口型与音乐视频",
+      "en": "Voice, Lip-Sync & Music Video"
+    }
+  ],
+  "entries": [
+    {
+      "repo": "remotion-dev/remotion",
+      "url": "https://github.com/remotion-dev/remotion",
+      "track": "engines",
+      "lang": "TypeScript",
+      "tags": ["react", "programmatic", "mp4", "ssr"],
+      "summary_zh": "基于 React 生态的编程化视频框架，可用前端组件和 CSS 渲染确定性高帧率视频。",
+      "summary_en": "Programmatic video framework built on React for deterministic component-driven MP4 rendering."
+    },
+    {
+      "repo": "remotion-dev/skills",
+      "url": "https://github.com/remotion-dev/skills",
+      "track": "engines",
+      "lang": "TypeScript",
+      "tags": ["agent-skill", "remotion", "templates"],
+      "summary_zh": "Remotion 官方发布的编码 Agent 技能集，规范组件结构与视频合成最佳实践。",
+      "summary_en": "Official coding-agent skill bundle for structuring and rendering Remotion projects."
+    },
+    {
+      "repo": "heygen-com/hyperframes",
+      "url": "https://github.com/heygen-com/hyperframes",
+      "track": "engines",
+      "lang": "TypeScript",
+      "tags": ["html", "agent-skill", "gsap", "render"],
+      "summary_zh": "面向 AI 编程助手的 HTML 视频渲染工作流，用网页代码直接导出成片。",
+      "summary_en": "HTML-to-video rendering pipeline designed specifically for AI coding agents."
+    },
+    {
+      "repo": "motion-canvas/motion-canvas",
+      "url": "https://github.com/motion-canvas/motion-canvas",
+      "track": "engines",
+      "lang": "TypeScript",
+      "tags": ["canvas", "generator", "timeline", "animation"],
+      "summary_zh": "以 TypeScript 生成器函数驱动时间线的开源矢量动画编辑器与渲染内核。",
+      "summary_en": "Open-source procedural vector animation studio powered by TypeScript generator timelines."
+    },
+    {
+      "repo": "redotvideo/revideo",
+      "url": "https://github.com/redotvideo/revideo",
+      "track": "engines",
+      "lang": "TypeScript",
+      "tags": ["headless", "api", "canvas", "render"],
+      "summary_zh": "面向服务器端与自动化流水线的代码驱动视频渲染引擎，支持参数化批量出片。",
+      "summary_en": "Code-driven video rendering framework engineered for headless programmatic workflows."
+    },
+    {
+      "repo": "FFmpeg/FFmpeg",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "track": "engines",
+      "lang": "C",
+      "tags": ["codec", "mux", "filters", "cli"],
+      "summary_zh": "行业基石级音视频编解码、滤镜合成与封装命令行工具集。",
+      "summary_en": "Foundational cross-platform multimedia codec, filter graph, and muxing toolkit."
+    },
+    {
+      "repo": "mrdoob/three.js",
+      "url": "https://github.com/mrdoob/three.js",
+      "track": "engines",
+      "lang": "JavaScript",
+      "tags": ["webgl", "3d", "shaders", "camera"],
+      "summary_zh": "轻量强大的浏览器端 WebGL 3D 渲染库，适合无头浏览器逐帧导出空间运镜视频。",
+      "summary_en": "Versatile WebGL 3D library ideal for deterministic camera-flythrough frame rendering."
+    },
+    {
+      "repo": "diffusionstudio/core",
+      "url": "https://github.com/diffusionstudio/core",
+      "track": "engines",
+      "lang": "TypeScript",
+      "tags": ["webcodecs", "browser", "compositor"],
+      "summary_zh": "基于 WebCodecs 的浏览器端高速硬件加速视频合成与剪辑引擎。",
+      "summary_en": "Hardware-accelerated browser video compositing engine powered by WebCodecs."
+    },
+    {
+      "repo": "greensock/GSAP",
+      "url": "https://github.com/greensock/GSAP",
+      "track": "motion",
+      "lang": "JavaScript",
+      "tags": ["easing", "timeline", "svg", "motion"],
+      "summary_zh": "高精度时间线缓动动画库，与 HTML/Canvas/SVG 结合可精准控帧完成高级动效。",
+      "summary_en": "High-precision timeline and easing animation engine for HTML, SVG, and Canvas scenes."
+    },
+    {
+      "repo": "airbnb/lottie-web",
+      "url": "https://github.com/airbnb/lottie-web",
+      "track": "motion",
+      "lang": "JavaScript",
+      "tags": ["lottie", "vector", "svg", "ui-motion"],
+      "summary_zh": "轻量跨平台矢量动画渲染器，将 JSON 动效描述以无损矢量方式呈现在网页或视频帧中。",
+      "summary_en": "Vector motion renderer for playing resolution-independent JSON animations in web frames."
+    },
+    {
+      "repo": "theatre-js/theatre",
+      "url": "https://github.com/theatre-js/theatre",
+      "track": "motion",
+      "lang": "TypeScript",
+      "tags": ["keyframes", "curves", "3d", "dom"],
+      "summary_zh": "支持贝塞尔关键帧曲线编排的网页动效工作室，可联动 Three.js 与 DOM 图层。",
+      "summary_en": "Keyframe motion design library with visual curve sequencing for Three.js and DOM."
+    },
+    {
+      "repo": "pixijs/pixijs",
+      "url": "https://github.com/pixijs/pixijs",
+      "track": "motion",
+      "lang": "TypeScript",
+      "tags": ["2d", "webgl", "sprites", "particles"],
+      "summary_zh": "基于 WebGL 的高性能 2D 渲染引擎，擅长大量粒子、光晕滤镜与高帧率图层合成。",
+      "summary_en": "Fast WebGL-accelerated 2D renderer suited for dense particles, glow filters, and compositing."
+    },
+    {
+      "repo": "paperjs/paper.js",
+      "url": "https://github.com/paperjs/paper.js",
+      "track": "motion",
+      "lang": "JavaScript",
+      "tags": ["vector", "paths", "boolean-ops", "canvas"],
+      "summary_zh": "专注矢量路径布尔运算与手绘贝塞尔几何变形的 Canvas 图形脚本框架。",
+      "summary_en": "Vector graphics scripting framework excelling at path boolean ops and organic curves."
+    },
+    {
+      "repo": "juliangarnier/anime",
+      "url": "https://github.com/juliangarnier/anime",
+      "track": "motion",
+      "lang": "JavaScript",
+      "tags": ["svg", "stagger", "typography", "lightweight"],
+      "summary_zh": "简洁易用的轻量级 JavaScript 动效引擎，擅长交错排版入场与 SVG 路径描边动画。",
+      "summary_en": "Compact animation engine well-suited for staggered typography and SVG stroke reveals."
+    },
+    {
+      "repo": "iart-ai/motion-skills",
+      "url": "https://github.com/iart-ai/motion-skills",
+      "track": "motion",
+      "lang": "JavaScript",
+      "tags": ["agent-skill", "motion-graphics", "recipes"],
+      "summary_zh": "面向编码 Agent 的模块化动态图形技能合集，涵盖常见转场、版式与图形配方。",
+      "summary_en": "Modular motion-graphics skill recipes tailored for AI coding agents."
+    },
+    {
+      "repo": "diffusionstudio/lottie",
+      "url": "https://github.com/diffusionstudio/lottie",
+      "track": "motion",
+      "lang": "TypeScript",
+      "tags": ["lottie", "agent-skill", "vector"],
+      "summary_zh": "用于编程生成和渲染 Lottie 矢量微动效的开源工具与技能封装。",
+      "summary_en": "Open-source tooling and skill workflow for programmatically building Lottie graphics."
+    },
+    {
+      "repo": "feitangyuan/onetake",
+      "url": "https://github.com/feitangyuan/onetake",
+      "track": "promo",
+      "lang": "TypeScript",
+      "tags": ["agent-skill", "one-take", "product-demo"],
+      "summary_zh": "主打一镜到底连贯叙事运镜的产品宣传视频代码生成工作流。",
+      "summary_en": "Continuous single-take camera workflow for code-generated product launch videos."
+    },
+    {
+      "repo": "echris6/motion-video-kit",
+      "url": "https://github.com/echris6/motion-video-kit",
+      "track": "promo",
+      "lang": "TypeScript",
+      "tags": ["agent-skill", "illustration", "promo"],
+      "summary_zh": "面向插画风商业短片与功能发布片的组件化代码视频工具套件。",
+      "summary_en": "Component toolkit for producing illustrated product launch and marketing videos in code."
+    },
+    {
+      "repo": "bangtutorial/bang-motion",
+      "url": "https://github.com/bangtutorial/bang-motion",
+      "track": "promo",
+      "lang": "HTML",
+      "tags": ["single-html", "kinetic-type", "intro"],
+      "summary_zh": "基于单文件 HTML 输出片头、动态排版与多风格宣传短片的轻量方案。",
+      "summary_en": "Single-HTML browser motion template workflow for intros, promos, and kinetic typography."
+    },
+    {
+      "repo": "vibe-motion/skills",
+      "url": "https://github.com/vibe-motion/skills",
+      "track": "promo",
+      "lang": "HTML",
+      "tags": ["agent-skill", "web-motion", "landing-page"],
+      "summary_zh": "聚焦网页视觉风格与高完成度落地页动效演示的 Agent 技能集合。",
+      "summary_en": "Agent skill collection focused on web-native motion graphics and product demos."
+    },
+    {
+      "repo": "op7418/guizang-product-video-skill",
+      "url": "https://github.com/op7418/guizang-product-video-skill",
+      "track": "promo",
+      "lang": "TypeScript",
+      "tags": ["agent-skill", "saas", "showcase"],
+      "summary_zh": "面向软件与互联网产品发布宣传片的结构化脚本到渲染技能流程。",
+      "summary_en": "Structured script-to-render skill pipeline tailored for software product showcase videos."
+    },
+    {
+      "repo": "hypit-ai/hypit",
+      "url": "https://github.com/hypit-ai/hypit",
+      "track": "promo",
+      "lang": "TypeScript",
+      "tags": ["variants", "marketing", "batch"],
+      "summary_zh": "面向增长营销的批量视频变体制作框架，支持替换文案与镜头素材快速出片。",
+      "summary_en": "Batch marketing video variant pipeline supporting rapid copy and B-roll swapping."
+    },
+    {
+      "repo": "ManimCommunity/manim",
+      "url": "https://github.com/ManimCommunity/manim",
+      "track": "explainer",
+      "lang": "Python",
+      "tags": ["math", "latex", "geometry", "education"],
+      "summary_zh": "社区维护的 Python 数学与科普动画引擎，原生支持公式推导与精确几何变换。",
+      "summary_en": "Community-maintained Python animation engine for mathematical proofs and visual explainers."
+    },
+    {
+      "repo": "3b1b/manim",
+      "url": "https://github.com/3b1b/manim",
+      "track": "explainer",
+      "lang": "Python",
+      "tags": ["opengl", "math", "interactive", "education"],
+      "summary_zh": "支持 OpenGL 实时交互预览的原版数学可视化科普动画渲染内核。",
+      "summary_en": "OpenGL-accelerated mathematical visualization engine built for deep technical explainers."
+    },
+    {
+      "repo": "runjuu/movy",
+      "url": "https://github.com/runjuu/movy",
+      "track": "explainer",
+      "lang": "TypeScript",
+      "tags": ["threejs", "explainer", "diagrams"],
+      "summary_zh": "基于 Three.js 的简洁科普动画库，几行代码即可编排箭头、图表与 3D 示意讲解。",
+      "summary_en": "Streamlined Three.js animation library for clean diagrams, charts, and technical explainers."
+    },
+    {
+      "repo": "d3/d3",
+      "url": "https://github.com/d3/d3",
+      "track": "explainer",
+      "lang": "JavaScript",
+      "tags": ["charts", "data-viz", "svg", "infographic"],
+      "summary_zh": "数据可视化标准库，搭配逐帧驱动脚本可生成高精度动态图表与信息图科普视频。",
+      "summary_en": "Data-driven SVG/Canvas visualization toolkit for animated charts and editorial explainers."
+    },
+    {
+      "repo": "vincentsch/explainroo",
+      "url": "https://github.com/vincentsch/explainroo",
+      "track": "explainer",
+      "lang": "TypeScript",
+      "tags": ["agent-skill", "explainer", "narration"],
+      "summary_zh": "轻量高效的科普解说短视频编程生成技能，整合视觉分镜与旁白节奏。",
+      "summary_en": "Lightweight coding-agent skill for producing narrated visual explainer clips."
+    },
+    {
+      "repo": "Alisa0808/vox-director",
+      "url": "https://github.com/Alisa0808/vox-director",
+      "track": "explainer",
+      "lang": "Python",
+      "tags": ["editorial", "collage", "infographic"],
+      "summary_zh": "参考新闻杂志信息图与拼贴美学设计的科普叙事分镜导演技能。",
+      "summary_en": "Editorial collage and motion-infographic director workflow for analytical explainers."
+    },
+    {
+      "repo": "Zulko/moviepy",
+      "url": "https://github.com/Zulko/moviepy",
+      "track": "editing",
+      "lang": "Python",
+      "tags": ["editing", "compositing", "python", "batch"],
+      "summary_zh": "Python 编程剪辑库，擅长自动化裁切拼接、标题叠加、遮罩合成与批量后期。",
+      "summary_en": "Python library for scripted video cutting, compositing, title overlays, and batch post."
+    },
+    {
+      "repo": "mifi/editly",
+      "url": "https://github.com/mifi/editly",
+      "track": "editing",
+      "lang": "JavaScript",
+      "tags": ["declarative", "json", "transitions", "cli"],
+      "summary_zh": "用声明式 JSON 配置快速拼接片段、音频、字幕与 GL 转场的命令行剪辑工具。",
+      "summary_en": "Declarative JSON-driven CLI video editor with audio mixing and GL transitions."
+    },
+    {
+      "repo": "WyattBlue/auto-editor",
+      "url": "https://github.com/WyattBlue/auto-editor",
+      "track": "editing",
+      "lang": "Python",
+      "tags": ["jumpcut", "silence-removal", "cli"],
+      "summary_zh": "基于音轨响度与画面运动自动裁切静音废片、加速停顿的命令行粗剪神器。",
+      "summary_en": "CLI auto-editing tool that trims silent gaps and speeds up idle segments automatically."
+    },
+    {
+      "repo": "openai/whisper",
+      "url": "https://github.com/openai/whisper",
+      "track": "editing",
+      "lang": "Python",
+      "tags": ["asr", "subtitles", "multilingual", "timestamps"],
+      "summary_zh": "多语种开源语音识别模型，用于自动生成字幕时间轴并反向校对口播剪辑点。",
+      "summary_en": "Multilingual open speech recognition model for subtitle generation and script alignment."
+    },
+    {
+      "repo": "ggml-org/whisper.cpp",
+      "url": "https://github.com/ggml-org/whisper.cpp",
+      "track": "editing",
+      "lang": "C++",
+      "tags": ["asr", "fast", "local", "cpu"],
+      "summary_zh": "C/C++ 高速本地语音转写引擎，低内存离线产出词级字幕，方便脚本化剪辑。",
+      "summary_en": "Fast local C/C++ Whisper inference for offline word-level captioning and cut detection."
+    },
+    {
+      "repo": "m-bain/whisperX",
+      "url": "https://github.com/m-bain/whisperX",
+      "track": "editing",
+      "lang": "Python",
+      "tags": ["word-timestamps", "diarization", "subtitles"],
+      "summary_zh": "支持强制音素对齐与说话人分离的高精度字幕时间码工具，适合逐字卡点字幕。",
+      "summary_en": "Forced-alignment speech transcription with word-level timestamps and speaker diarization."
+    },
+    {
+      "repo": "mltframework/mlt",
+      "url": "https://github.com/mltframework/mlt",
+      "track": "editing",
+      "lang": "C",
+      "tags": ["nle", "xml", "melt", "timeline"],
+      "summary_zh": "支持 XML 时间线脚本与命令行无头渲染的开源非线性剪辑底层框架。",
+      "summary_en": "Open-source multimedia NLE framework with XML timeline scripting and headless rendering."
+    },
+    {
+      "repo": "FireRedTeam/FireRed-OpenStoryline",
+      "url": "https://github.com/FireRedTeam/FireRed-OpenStoryline",
+      "track": "editing",
+      "lang": "Python",
+      "tags": ["storyline", "agent-editing", "post"],
+      "summary_zh": "面向已有素材库理解、故事线重组与自动化剪辑编排的开源智能体框架。",
+      "summary_en": "Open-source agentic editing framework for storyline planning and footage assembly."
+    },
+    {
+      "repo": "kaomei/stickman-video-director",
+      "url": "https://github.com/kaomei/stickman-video-director",
+      "track": "shorts",
+      "lang": "Python",
+      "tags": ["stickman", "vertical", "agent-skill", "shorts"],
+      "summary_zh": "脚本驱动的火柴人/简笔画竖屏短视频导演技能，集成角色动作、配音与字幕。",
+      "summary_en": "Script-driven stick-figure short video director bundling poses, captions, and pacing."
+    },
+    {
+      "repo": "harry0703/MoneyPrinterTurbo",
+      "url": "https://github.com/harry0703/MoneyPrinterTurbo",
+      "track": "shorts",
+      "lang": "Python",
+      "tags": ["shorts", "automation", "subtitles", "tts"],
+      "summary_zh": "输入主题自动串接文案、素材匹配、配音、字幕与 9:16 竖屏合成的开源流水线。",
+      "summary_en": "Automated short-form video assembly pipeline linking script, stock clips, TTS, and captions."
+    },
+    {
+      "repo": "artemnovitckii/claude-animation-skills",
+      "url": "https://github.com/artemnovitckii/claude-animation-skills",
+      "track": "shorts",
+      "lang": "TypeScript",
+      "tags": ["kinetic-type", "shorts", "agent-skill"],
+      "summary_zh": "主打社媒竖屏动态排版与节奏卡点文字动画的编程技能模板。",
+      "summary_en": "Kinetic typography and rhythmic short-form social animation skill templates."
+    },
+    {
+      "repo": "p5js/p5.js",
+      "url": "https://github.com/processing/p5.js",
+      "track": "animation",
+      "lang": "JavaScript",
+      "tags": ["creative-coding", "2d", "sketch", "generative"],
+      "summary_zh": "创意编程经典图形库，擅长手绘质感、几何艺术与程序化 2D 动画短片。",
+      "summary_en": "Creative coding library suited for hand-drawn aesthetics and generative 2D animation."
+    },
+    {
+      "repo": "JohnHeibel/ClaudeAnimationBase",
+      "url": "https://github.com/JohnHeibel/ClaudeAnimationBase",
+      "track": "animation",
+      "lang": "JavaScript",
+      "tags": ["hand-drawn", "p5js", "cartoon", "agent-skill"],
+      "summary_zh": "结合 p5.js 笔触效果与角色表演状态机制作手绘风格 2D 卡通的开源套件。",
+      "summary_en": "Starter kit combining p5.js brush rendering with character emotion poses for 2D cartoons."
+    },
+    {
+      "repo": "lemomo-ai/lemo-opuscar",
+      "url": "https://github.com/lemomo-ai/lemo-opuscar",
+      "track": "animation",
+      "lang": "JavaScript",
+      "tags": ["styles", "pure-code", "cinema"],
+      "summary_zh": "覆盖多种影片美术风格的代码动画风格配方库，便于快速切换导演视觉语言。",
+      "summary_en": "Curated library of code-rendered film style recipes for varied visual direction."
+    },
+    {
+      "repo": "blender/blender",
+      "url": "https://github.com/blender/blender",
+      "track": "animation",
+      "lang": "Python",
+      "tags": ["3d", "bpy", "cycles", "eevee"],
+      "summary_zh": "全功能开源 3D 创作套件，可通过 Python `bpy` 脚本全自动建模、打光、运镜与渲染。",
+      "summary_en": "Full open-source 3D suite scriptable via Python bpy for headless lighting and animation."
+    },
+    {
+      "repo": "comfyanonymous/ComfyUI",
+      "url": "https://github.com/comfyanonymous/ComfyUI",
+      "track": "animation",
+      "lang": "Python",
+      "tags": ["nodes", "diffusion", "video-gen", "workflow"],
+      "summary_zh": "节点式开源扩散模型编排引擎，可通过 JSON API 串联图生视频、控制网与超分流水线。",
+      "summary_en": "Node-based generative graph engine with JSON API support for video and ControlNet pipelines."
+    },
+    {
+      "repo": "Wan-Video/Wan2.1",
+      "url": "https://github.com/Wan-Video/Wan2.1",
+      "track": "animation",
+      "lang": "Python",
+      "tags": ["open-weights", "t2v", "i2v", "video-model"],
+      "summary_zh": "开源文生视频与图生视频基础模型套件，支持本地或云端私有化部署推理。",
+      "summary_en": "Open-weight text-to-video and image-to-video foundation model suite for local deployment."
+    },
+    {
+      "repo": "zai-org/CogVideo",
+      "url": "https://github.com/zai-org/CogVideo",
+      "track": "animation",
+      "lang": "Python",
+      "tags": ["open-weights", "t2v", "i2v"],
+      "summary_zh": "开源多分辨率视频生成模型家族，提供完整的推理脚本与微调工具。",
+      "summary_en": "Open-source video generation model family with inference and fine-tuning scripts."
+    },
+    {
+      "repo": "KwaiVGI/LivePortrait",
+      "url": "https://github.com/KwaiVGI/LivePortrait",
+      "track": "audio_avatar",
+      "lang": "Python",
+      "tags": ["portrait", "expression", "retargeting"],
+      "summary_zh": "高保真开源人像表情迁移与微动作驱动模型，适用于静态肖像自然活化。",
+      "summary_en": "High-fidelity open-source portrait animation and expression retargeting pipeline."
+    },
+    {
+      "repo": "TMElyralab/MuseTalk",
+      "url": "https://github.com/TMElyralab/MuseTalk",
+      "track": "audio_avatar",
+      "lang": "Python",
+      "tags": ["lip-sync", "realtime", "avatar"],
+      "summary_zh": "实时级开源音频驱动口型同步模型，适合多语种数字人播报与配音重对口型。",
+      "summary_en": "Real-time open-source audio-driven lip-synchronization model for multilingual presenters."
+    },
+    {
+      "repo": "OpenTalker/SadTalker",
+      "url": "https://github.com/OpenTalker/SadTalker",
+      "track": "audio_avatar",
+      "lang": "Python",
+      "tags": ["talking-head", "audio-driven", "3dmm"],
+      "summary_zh": "基于单张人像与语音音频生成自然头部姿态与口型同步视频的开源方案。",
+      "summary_en": "Single-image audio-driven talking-head video generator with natural head pose synthesis."
+    },
+    {
+      "repo": "FunAudioLLM/CosyVoice",
+      "url": "https://github.com/FunAudioLLM/CosyVoice",
+      "track": "audio_avatar",
+      "lang": "Python",
+      "tags": ["tts", "voice-clone", "multilingual"],
+      "summary_zh": "多语种高表现力开源语音合成与零样本音色克隆引擎，适合解说与角色配音。",
+      "summary_en": "Expressive multilingual open-source TTS and zero-shot voice cloning engine."
+    },
+    {
+      "repo": "SWivid/F5-TTS",
+      "url": "https://github.com/SWivid/F5-TTS",
+      "track": "audio_avatar",
+      "lang": "Python",
+      "tags": ["tts", "flow-matching", "voice-clone"],
+      "summary_zh": "基于流匹配架构的自然语调开源配音与音色复刻工具，中英文语流自然。",
+      "summary_en": "Flow-matching open-source speech synthesizer delivering natural multilingual voiceovers."
+    },
+    {
+      "repo": "JohnHeibel/PDoomVideo",
+      "url": "https://github.com/JohnHeibel/PDoomVideo",
+      "track": "audio_avatar",
+      "lang": "JavaScript",
+      "tags": ["music-video", "pure-code", "beat-sync"],
+      "summary_zh": "全代码手绘风格音乐视频开源范例，展示节拍驱动分镜与程序化视觉演出。",
+      "summary_en": "Open-source pure-code hand-drawn music video example synced to musical beats."
+    }
+  ]
+}

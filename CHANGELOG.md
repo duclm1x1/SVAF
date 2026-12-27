@@ -1,6 +1,30 @@
 # Changelog
 
-## 4.0.0 — 2026-12-19
+## 4.1.0 - 2026-12-27
+
+### Added
+- **Code-video forensics via the vendored `video-code-studio` skill** (MIT,
+  upstream `zhenbai123/GPT-code-video-skills`, pinned at commit
+  `7121f95bd0263069c0042e6fc35d5059f602c75e`). The skill is copied unmodified
+  to `skills/video-code-studio/` (`SKILL.md`, 7 guides, 4 stdlib-only scripts,
+  8-track ecosystem index, 6-language i18n docs; see `VENDOR.md`).
+- `python/svaf_codevideo.py` bridge: resolves a local video, URL, `.svaf`
+  index or `.svaf.json` projection, runs the vendored zero-dependency analyzer
+  and returns JSON with `DOSSIER.md`, `analysis/*.md`, `viewer.html`
+  (6-language), `contact_sheet.jpg`, `waveform.png`, per-clip metrics/swatches,
+  audit templates and prompt specs; plus `digest`, `inspect-window`
+  (dense grid + slow-motion MP4) and the 8-track open-source ecosystem search.
+- CLI `svaf codevideo analyze|digest|inspect-window|search`.
+- 2 MCP tools: `svaf_codevideo_analyze` and `svaf_codevideo_search`
+  (37 tools total: 11 v4 protocol + 24 v3 + 2 code-video).
+- `docs/CODE-VIDEO.md` and `test/test_codevideo.py`.
+
+### Changed
+- Version bumped 4.0.0 to 4.1.0 (`pyproject.toml`, `package.json`,
+  `dive-plugin.json`, MCP server version, `docker-compose.yml` image tag) and
+  docs/tests updated for 37 MCP tools.
+
+## 4.0.0 - 2026-12-19
 
 ### Added
 - **System A: SVAF Protocol (model-as-perceiver, no model keys).** The calling

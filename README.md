@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v4.0.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v4.1.0-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -278,14 +278,37 @@ python python/svaf_mcp_server.py --http --port 9000
 
 Wire the stdio server into Claude Desktop / Cursor / Cline with
 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json).
-The server exposes 35 tools with flat arguments: 11 v4 protocol tools (see
-[Model-as-perceiver](#model-as-perceiver-v4-two-parallel-systems)) and 24 v3 tools.
+The server exposes 37 tools with flat arguments: 11 v4 protocol tools (see
+[Model-as-perceiver](#model-as-perceiver-v4-two-parallel-systems)), 24 v3 tools
+and 2 code-video tools (`svaf_codevideo_analyze`, `svaf_codevideo_search`).
 The v3 tools are legacy/co-pilot compatibility; their canonical subset is
 `svaf_ingest`, `svaf_ingest_async`, `svaf_job_status`, `svaf_read`, `svaf_look`,
 `svaf_perceive_window`, `svaf_query_video`, `svaf_answer`, `svaf_zoom_video`,
 `svaf_verify_video`, `svaf_coverage`, `svaf_build_tracks`, `svaf_tracks`,
 `svaf_vision_manifest`, `svaf_apply_vision` and `svaf_clip_video`. See
 [docs/MCP.md](docs/MCP.md).
+
+### Code-video forensics (vendored `video-code-studio` skill)
+
+SVAF bundles the MIT-licensed
+[`GPT-code-video-skills`](https://github.com/zhenbai123/GPT-code-video-skills)
+skill (`skills/video-code-studio/`, pinned commit `7121f95`) and wraps its
+stdlib-only analyzer. It writes a shot-by-shot `DOSSIER.md`, `analysis/*.md`
+(prompt reverse specs, shot list, cadence, overlays/assets/audio maps),
+6-language `viewer.html`, contact sheet, waveform, per-clip tri-frames and
+signal metrics (dup ratio, flatness, dominant Hex swatches, source estimate,
+BPM). No model calls.
+
+```bash
+svaf codevideo analyze path/to/video.mp4 -o output/codevideo/demo --lang en
+svaf codevideo analyze output/demo.svaf --lang en      # reuse a SVAF index's media
+svaf codevideo digest output/codevideo/demo --lang en
+svaf codevideo inspect-window video.mp4 --start 5.2 --end 7.0 --step 0.05 --speed 0.25
+svaf codevideo search "remotion" --track engines --lang en
+```
+
+MCP tools: `svaf_codevideo_analyze` and `svaf_codevideo_search`. See
+[docs/CODE-VIDEO.md](docs/CODE-VIDEO.md).
 
 ### v2 full-context index (legacy v3 index)
 

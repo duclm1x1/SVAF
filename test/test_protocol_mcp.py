@@ -45,7 +45,7 @@ def test_lists_five_thirty_five_tools_with_v4_protocol():
 
     tools = _run(scenario()).tools
     names = {tool.name for tool in tools}
-    assert len(tools) == 35
+    assert len(tools) == 37
     assert NEW_TOOLS <= names
 
 

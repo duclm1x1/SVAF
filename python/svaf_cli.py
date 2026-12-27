@@ -1010,6 +1010,58 @@ def cmd_runner_job(args) -> int:
     return 0
 
 
+# ─── Code-video forensics (vendored video-code-studio skill) ───────────────────
+
+def cmd_codevideo(args) -> int:
+    import svaf_codevideo as cv
+
+    try:
+        if args.codevideo_command == "analyze":
+            result = cv.analyze(
+                args.source,
+                args.output_dir,
+                lang=args.lang,
+                cut_sensitivity=args.cut_sensitivity,
+                min_clip=args.min_clip,
+                timeout=args.timeout,
+            )
+        elif args.codevideo_command == "digest":
+            result = {
+                "status": "success",
+                "schema": cv.SCHEMA,
+                "output_dir": str(Path(args.output_dir).resolve()),
+                "digest": cv.digest(args.output_dir, lang=args.lang),
+            }
+        elif args.codevideo_command == "inspect-window":
+            result = cv.inspect_window(
+                args.source,
+                args.start,
+                args.end,
+                output_dir=args.output_dir,
+                step=args.step,
+                speed=args.speed,
+                lang=args.lang,
+                timeout=args.timeout,
+            )
+        else:
+            result = cv.search_ecosystem(
+                args.query,
+                track=args.track,
+                live=args.live,
+                min_stars=args.min_stars,
+                limit=args.limit,
+                lang=args.lang,
+            )
+    except cv.CodeVideoError as exc:
+        _emit(
+            {"status": "error", "error": str(exc), "code": exc.code},
+            getattr(args, "pretty", False),
+        )
+        return 2
+    _emit(result, getattr(args, "pretty", False))
+    return 0
+
+
 # ─── Argument parsing ─────────────────────────────────────────────────────────
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1338,6 +1390,57 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("job_id")
     sp.add_argument("--index", required=True, help="Path to the .svaf index")
     sp.set_defaults(func=cmd_runner_job)
+
+    cv = sub.add_parser(
+        "codevideo",
+        help="Video Code Studio forensics: DOSSIER/viewer report, slow-motion windows, ecosystem search",
+    )
+    cv_sub = cv.add_subparsers(dest="codevideo_command", required=True)
+
+    sp = cv_sub.add_parser(
+        "analyze",
+        help="Shot-by-shot signal forensics, DOSSIER.md, 6-language viewer.html and prompt specs",
+    )
+    sp.add_argument("source", help="Video path/URL, .svaf index or .svaf.json projection")
+    sp.add_argument("-o", "--output-dir", default=None)
+    sp.add_argument("--lang", default=None, help="Report language: zh-CN|zh-TW|en|es|ru|ja")
+    sp.add_argument("--cut-sensitivity", type=float, default=0.30)
+    sp.add_argument("--min-clip", type=float, default=0.35)
+    sp.add_argument("--timeout", type=float, default=1800)
+    sp.set_defaults(func=cmd_codevideo)
+
+    sp = cv_sub.add_parser("digest", help="Print the compact summary for an analyze output dir")
+    sp.add_argument("output_dir")
+    sp.add_argument("--lang", default=None)
+    sp.set_defaults(func=cmd_codevideo)
+
+    sp = cv_sub.add_parser(
+        "inspect-window", help="Dense frame grid + slow-motion clip for a moment"
+    )
+    sp.add_argument("source")
+    sp.add_argument("--start", type=float, required=True, help="Start time in seconds")
+    sp.add_argument("--end", type=float, required=True, help="End time in seconds")
+    sp.add_argument("--step", type=float, default=0.1, help="Frame step in seconds")
+    sp.add_argument("--speed", type=float, default=0.25, help="Slow-motion speed factor")
+    sp.add_argument("-o", "--output-dir", default=None)
+    sp.add_argument("--lang", default=None)
+    sp.add_argument("--timeout", type=float, default=300)
+    sp.set_defaults(func=cmd_codevideo)
+
+    sp = cv_sub.add_parser(
+        "search", help="Search the curated 8-track open-source video index (or --live GitHub)"
+    )
+    sp.add_argument("query", nargs="?", default=None)
+    sp.add_argument(
+        "--track",
+        default=None,
+        help="engines|motion|promo|explainer|editing|shorts|animation|audio_avatar",
+    )
+    sp.add_argument("--live", action="store_true", help="Query public GitHub repositories")
+    sp.add_argument("--min-stars", type=int, default=0)
+    sp.add_argument("-n", "--limit", type=int, default=20)
+    sp.add_argument("--lang", default=None)
+    sp.set_defaults(func=cmd_codevideo)
 
     return p
 

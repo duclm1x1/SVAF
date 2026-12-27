@@ -75,7 +75,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_reader.py` | Query interface: `seek`, `search`, `summarize`, `to_prompt` |
 | `python/online_reader.py` | URL detection + yt-dlp resolution + ffprobe metadata |
 | `python/svaf_cli.py` | Unified CLI emitting JSON (used by the Dive tools) |
-| `python/svaf_mcp_server.py` | MCP server exposing 35 tools: 11 v4 protocol + 24 v3 legacy (MCP SDK 2.x) |
+| `python/svaf_mcp_server.py` | MCP server exposing 37 tools: 11 v4 protocol + 24 v3 legacy + 2 code-video (MCP SDK 2.x) |
 | `python/svaf_store.py` | v2 SQLite store: runs, intervals, observations, evidence, coverage segments |
 | `python/svaf_v1_compat.py` | v1 `.svaf.json` ↔ v2 store bridge |
 | `python/svaf_extract.py` | Phase 2 extractors: shots, subtitles, OCR, audio events, diarization |
@@ -106,6 +106,7 @@ Vision routing (`_call_vision_api`) prefers an OpenAI-compatible gateway
 | `python/svaf_ingest.py` | v2 ingest (`depth="read"` fast skeleton by default; `"deep"` with `fast`/`balanced`/`max` profiles) writing a `.svaf` index |
 | `python/svaf_digest.py` | v4 deterministic digest: ffprobe metadata, shots, black/freeze/silence signals, overview contact sheet and waveform (no model calls) |
 | `python/svaf_protocol.py` | v4 System A primitives: open/map/frames/audio/search/record/verify, evidence serving and effective coverage |
+| `python/svaf_codevideo.py` | Bridge to the vendored `skills/video-code-studio/` analyzer: code-video forensics DOSSIER/viewer reports, slow-motion windows, ecosystem search |
 | `python/svaf_scout.py` | v4 scout planner and persistent jobs: segment planning (fixed 60 s chunks without shots), lease/claim/finish/status, atomic budgets |
 | `python/svaf_model.py` | v4 OpenAI-compatible chat client for System B (`SVAF_MODEL_*`; mockable transport) |
 | `python/svaf_runner.py` | v4 System B: read/scout/answer loops, owner lease, `/v1/read`, `/v1/scout`, `/v1/jobs/{job_id}` and `svaf run/scout/job` |

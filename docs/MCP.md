@@ -33,6 +33,19 @@ The v4 protocol is also available as `svaf protocol <subcommand>` in the CLI
 (`open`, `map`, `frames`, `audio`, `search`, `record`, `verify`, `scout-start`,
 `scout-claim`, `scout-finish`, `scout-status`).
 
+## Code-video forensics tools (vendored `video-code-studio` skill)
+
+These 2 tools wrap the vendored MIT skill `skills/video-code-studio/`
+(upstream `zhenbai123/GPT-code-video-skills`, pinned commit `7121f95`). No model
+calls. Details: [CODE-VIDEO.md](CODE-VIDEO.md).
+
+| Tool | Read-only | Arguments |
+|---|---|---|
+| `svaf_codevideo_analyze` | no | `source` (required; video path/URL, `.svaf` index or `.svaf.json`), `output_dir` (default `<output>/codevideo/<stem>`), `lang` (`zh-CN|zh-TW|en|es|ru|ja`, default `en`), `cut_sensitivity` (default 0.30), `min_clip` (default 0.35). Runs shot-by-shot signal forensics and writes `DOSSIER.md`, `analysis/*.md`, `contact_sheet.jpg`, `waveform.png`, per-clip tri-frames, `viewer.html` and prompt specs; returns JSON paths + clip metrics + digest. |
+| `svaf_codevideo_search` | yes | `query`, `track` (`engines|motion|promo|explainer|editing|shorts|animation|audio_avatar`), `live` (default false; GitHub), `min_stars`, `limit` (default 20), `lang`. Searches the curated 8-track open-source video ecosystem index. |
+
+CLI counterparts: `svaf codevideo analyze|digest|inspect-window|search`.
+
 ## v4 HTTP runner routes (System B)
 
 System B (`svaf_runner`) calls a configured OpenAI-compatible model itself. It

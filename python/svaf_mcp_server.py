@@ -62,7 +62,7 @@ VISION_MODEL = os.environ.get("SVAF_VISION_MODEL", "claude-haiku-4-5-20251001")
 
 mcp = MCPServer(
     "svaf_mcp",
-    version="4.0.0",
+    version="4.1.0",
     subscriptions=False,
     instructions=(
         "SVAF turns video into a cited v2 evidence index. Call `svaf_ingest` "
@@ -76,7 +76,10 @@ mcp = MCPServer(
         "follow-ups. For SVAF v4, use `svaf_open` then `svaf_map`, "
         "`svaf_frames`/`svaf_audio`, `svaf_record` and `svaf_verify`; "
         "coordinate external helpers with `svaf_scout_start`, "
-        "`svaf_scout_claim`, `svaf_scout_finish` and `svaf_scout_status`."
+        "`svaf_scout_claim`, `svaf_scout_finish` and `svaf_scout_status`. "
+        "For shot-by-shot code-video forensics, DOSSIER/viewer reports and "
+        "prompt reverse-engineering use `svaf_codevideo_analyze`; for the "
+        "curated open-source video ecosystem use `svaf_codevideo_search`."
     ),
 )
 
@@ -2249,6 +2252,132 @@ async def svaf_scout_status(
     from svaf_scout import job_status
 
     result = job_status(index, job_id)
+    return json.dumps(result, ensure_ascii=False)
+
+
+# ─── Code-video forensics (vendored video-code-studio skill) ───────────────────
+
+@mcp.tool(
+    name="svaf_codevideo_analyze",
+    annotations=ToolAnnotations(
+        title="SVAF Code-Video Forensics & Dossier",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def svaf_codevideo_analyze(
+    source: Annotated[
+        str,
+        Field(
+            min_length=3,
+            description="Video path/URL, .svaf index or .svaf.json projection.",
+        ),
+    ],
+    output_dir: Annotated[
+        Optional[str],
+        Field(description="Output directory. Defaults to <output>/codevideo/<name>."),
+    ] = None,
+    lang: Annotated[
+        Optional[str],
+        Field(description="Report language: zh-CN|zh-TW|en|es|ru|ja."),
+    ] = "en",
+    cut_sensitivity: Annotated[
+        float,
+        Field(ge=0.05, le=0.95, description="Scene cut threshold (default 0.30)."),
+    ] = 0.30,
+    min_clip: Annotated[
+        float,
+        Field(ge=0.1, le=10.0, description="Minimum clip duration in seconds (default 0.35)."),
+    ] = 0.35,
+) -> str:
+    """Run shot-by-shot code-video forensics on a video.
+
+    Writes DOSSIER.md, analysis/*.md, contact_sheet.jpg, waveform.png,
+    viewer.html (6-language interactive report), prompt specs and per-clip
+    signal metrics (duplicate ratio, flatness, dominant swatches, source
+    estimate). Works on a video path/URL or an existing .svaf index; makes no
+    model calls. Visual source labels are signal estimates until audited.
+    """
+    from svaf_codevideo import CodeVideoError, analyze
+
+    try:
+        result = await asyncio.to_thread(
+            analyze,
+            source,
+            output_dir,
+            lang=lang,
+            cut_sensitivity=cut_sensitivity,
+            min_clip=min_clip,
+        )
+    except CodeVideoError as exc:
+        return json.dumps(
+            {"status": "error", "error": str(exc), "code": exc.code},
+            ensure_ascii=False,
+        )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool(
+    name="svaf_codevideo_search",
+    annotations=ToolAnnotations(
+        title="SVAF Open-Source Video Ecosystem Search",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def svaf_codevideo_search(
+    query: Annotated[
+        Optional[str],
+        Field(description="Space-separated search keywords."),
+    ] = None,
+    track: Annotated[
+        Optional[str],
+        Field(
+            description=(
+                "Filter: engines, motion, promo, explainer, editing, shorts, "
+                "animation, audio_avatar."
+            )
+        ),
+    ] = None,
+    live: Annotated[
+        bool,
+        Field(description="Also query public GitHub repositories in real time."),
+    ] = False,
+    min_stars: Annotated[
+        int,
+        Field(ge=0, description="Minimum GitHub stars for live search."),
+    ] = 0,
+    limit: Annotated[
+        int,
+        Field(ge=1, le=50, description="Maximum results (default 20)."),
+    ] = 20,
+    lang: Annotated[
+        Optional[str],
+        Field(description="UI language: zh-CN|zh-TW|en|es|ru|ja."),
+    ] = "en",
+) -> str:
+    """Search the curated 8-track open-source video index (or GitHub live)."""
+    from svaf_codevideo import CodeVideoError, search_ecosystem
+
+    try:
+        result = await asyncio.to_thread(
+            search_ecosystem,
+            query,
+            track=track,
+            live=live,
+            min_stars=min_stars,
+            limit=limit,
+            lang=lang,
+        )
+    except CodeVideoError as exc:
+        return json.dumps(
+            {"status": "error", "error": str(exc), "code": exc.code},
+            ensure_ascii=False,
+        )
     return json.dumps(result, ensure_ascii=False)
 
 

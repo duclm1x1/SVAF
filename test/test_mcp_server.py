@@ -66,6 +66,8 @@ def test_lists_flat_tool_schemas():
         "svaf_scout_claim",
         "svaf_scout_finish",
         "svaf_scout_status",
+        "svaf_codevideo_analyze",
+        "svaf_codevideo_search",
     }
 
     by_name = {tool.name: tool for tool in tools}
