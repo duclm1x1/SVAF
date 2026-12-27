@@ -94,7 +94,13 @@ def resolve_media(source: str) -> tuple[str, str | None]:
             raise CodeVideoError(
                 f"could not read .svaf index {path}: {exc}", "invalid_source"
             ) from exc
-        if not media or not Path(media).is_file():
+        if not media:
+            raise CodeVideoError(
+                f".svaf index has no media path: {path}", "invalid_source"
+            )
+        if media.startswith(("http://", "https://")):
+            return resolve_media(media)
+        if not Path(media).is_file():
             raise CodeVideoError(
                 f".svaf index has no readable media path: {path}", "invalid_source"
             )

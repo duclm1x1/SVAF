@@ -131,6 +131,34 @@ def test_analyze_accepts_svaf_index(tmp_path):
     assert Path(result["output_dir"]) == (tmp_path / "report").resolve()
 
 
+def test_resolve_media_index_with_url_resolves_via_online_reader(tmp_path, monkeypatch):
+    import sqlite3
+
+    import online_reader
+    import svaf_protocol
+
+    opened = svaf_protocol.open_source(
+        FIXTURE, output_dir=tmp_path / "idx", perceiver="codevideo-test"
+    )
+    index = Path(opened["index"])
+    with sqlite3.connect(index) as conn:
+        conn.execute(
+            "update media set path = ? where id = 1",
+            ("https://example.com/video.mp4",),
+        )
+    seen = {}
+
+    def fake_get_ffmpeg_input(url):
+        seen["url"] = url
+        return str(FIXTURE), False
+
+    monkeypatch.setattr(online_reader, "get_ffmpeg_input", fake_get_ffmpeg_input)
+    media, cleanup = cv.resolve_media(str(index))
+    assert Path(media).resolve() == FIXTURE.resolve()
+    assert cleanup is None
+    assert seen["url"] == "https://example.com/video.mp4"
+
+
 @needs_ffmpeg
 def test_inspect_window_creates_grid_and_slow_clip(tmp_path):
     result = cv.inspect_window(
