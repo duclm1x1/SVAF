@@ -1,7 +1,9 @@
-# Secrets — never commit
+# Secrets - never commit
 .env
 .env.*
 !.env.example
+cookies/*
+!cookies/README.md
 
 # Generated SVAF output
 output/

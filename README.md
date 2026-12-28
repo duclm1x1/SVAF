@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v4.3.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v4.4.0-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   <br>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
@@ -629,6 +629,7 @@ All configuration is environment variables (see [`.env.example`](.env.example)):
 | `SVAF_TRANSCRIBE_MODEL` | API transcription model | `gpt-4o-mini-transcribe` |
 | `SVAF_MCP_TRANSPORT` | `stdio` or `http` | `stdio` |
 | `SVAF_MCP_HOST` / `SVAF_MCP_PORT` | HTTP bind host / port | `127.0.0.1` / `8090` |
+| `SVAF_COOKIES_FILE` / `SVAF_COOKIES_<PLATFORM>` | Netscape cookies.txt for yt-dlp social downloads (`--cookies`); also auto-discovers `cookies/<platform>.txt` (e.g. `cookies/youtube.txt`) or `cookies/cookies.txt`; gitignored, never logged | - |
 | `ANTHROPIC_BASE_URL` | Anthropic-native endpoint override | `api.anthropic.com` |
 
 ## ❓ FAQ

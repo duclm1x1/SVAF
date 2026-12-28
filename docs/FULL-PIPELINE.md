@@ -113,8 +113,13 @@ Missing optional artifacts (for example `waveform` on a silent video) are
 
 1. **acquire** — `online_reader.detect_type` + `get_ffmpeg_input`; URL sources
    are downloaded once with yt-dlp (with `--js-runtimes node` when Node.js is on
-   `PATH`) and moved into `<output_dir>/media/` so later `svaf_look` /
-   `svaf_audio` calls work without downloading again.
+   `PATH`, and `--cookies <file>` when a cookie file is configured) and moved
+   into `<output_dir>/media/` so later `svaf_look` / `svaf_audio` calls work
+   without downloading again. Cookies resolve from `SVAF_COOKIES_<PLATFORM>`,
+   `SVAF_COOKIES_FILE`, `cookies/<platform>.txt` (e.g. `cookies/youtube.txt`)
+   or `cookies/cookies.txt`; see `cookies/README.md`. YouTube may answer
+   "Sign in to confirm you're not a bot" without cookies; add `cookies/youtube.txt`
+   (Netscape format, gitignored) and rerun.
 2. **ingest-v2** — full v3 index: shots, word ASR (faster-whisper), subtitles,
    audio activity; `depth=read` leaves OCR/sound/diarization/vision as explicit
    `not_run` gaps. Follow-up tools: `svaf_read`, `svaf_answer`, `svaf_look`,

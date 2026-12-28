@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.4.0 - 2026-12-28
+
+### Added
+- **Cookie support for yt-dlp social downloads** in `online_reader`:
+  `cookies_file_for(url)` resolves a Netscape `cookies.txt` from
+  `SVAF_COOKIES_<PLATFORM>` (e.g. `SVAF_COOKIES_YOUTUBE`) →
+  `SVAF_COOKIES_FILE` → `<repo>/cookies/<platform>.txt` (e.g.
+  `cookies/youtube.txt`) → `<repo>/cookies/cookies.txt`, and
+  `_download_social` passes it to yt-dlp as `--cookies <path>`. Missing or
+  empty env/explicit files fail with a clear `RuntimeError`; cookie values are
+  never logged. Platforms: youtube, facebook, instagram, reddit, twitter,
+  tiktok, pinterest.
+- `cookies/README.md` (folder gitignored except the README); README env table
+  and `docs/FULL-PIPELINE.md` document the cookie fields.
+
+### Changed
+- Version bumped 4.3.0 to 4.4.0 (`pyproject.toml`, `package.json`,
+  `dive-plugin.json`, MCP server version, `docker-compose.yml` image);
+  tests updated (`test/test_online_reader.py` cookie resolution and
+  `--cookies` command coverage).
+
 ## 4.3.0 - 2026-12-27
 
 ### Added

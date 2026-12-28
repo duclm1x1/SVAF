@@ -1,6 +1,6 @@
 # Productization — install, host, connect any LLM
 
-SVAF v4.3.0 ships as a Python package, a wheel, a Docker image, a CLI and an MCP
+SVAF v4.4.0 ships as a Python package, a wheel, a Docker image, a CLI and an MCP
 server. Two parallel systems share one `.svaf` index:
 
 - **System A — protocol (no SVAF model keys).** The calling harness's own model
@@ -148,7 +148,7 @@ remains available alongside the v4 protocol.
 - `pytest -q` → **458 passed** (verified 2026-12-21 on Windows, Python 3.13.18,
   FFmpeg N-127579; the first cold run hit one 60s `ffprobe` timeout, and the
   clean full rerun passed in 971.72s).
-- wheel build (`svaf-4.3.0-py3-none-any.whl`) + console-script smoke test.
+- wheel build (`svaf-4.4.0-py3-none-any.whl`) + console-script smoke test.
 - HTTP 401 without bearer token; 200 with token; OAuth JWT + metadata tests.
 - inline MCP image content smoke test.
 - `svaf_look` image content + action-track tests.

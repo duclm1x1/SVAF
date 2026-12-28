@@ -11,9 +11,22 @@ import subprocess
 import json
 import shutil
 import sys
+from pathlib import Path
 from urllib.parse import urlparse
 from typing import Literal
 
+
+COOKIES_DIR = Path(__file__).resolve().parent.parent / "cookies"
+
+PLATFORM_HOSTS = {
+    "youtube": ("youtube.com", "youtu.be", "m.youtube.com"),
+    "facebook": ("facebook.com", "fb.watch", "m.facebook.com"),
+    "instagram": ("instagram.com", "instagr.am"),
+    "reddit": ("reddit.com", "v.redd.it"),
+    "twitter": ("twitter.com", "x.com", "t.co"),
+    "tiktok": ("tiktok.com", "vm.tiktok.com"),
+    "pinterest": ("pinterest.com", "pin.it"),
+}
 
 SOCIAL_DOMAINS = {
     "facebook.com", "fb.watch", "m.facebook.com",
@@ -79,6 +92,49 @@ def _yt_dlp_command() -> list[str]:
     raise RuntimeError("yt-dlp not found. Run: pip install yt-dlp")
 
 
+def platform_for_url(url: str) -> str | None:
+    """Return the cookie-platform name for a URL (``youtube``, ``reddit``...)."""
+    host = urlparse(url).netloc.lower().removeprefix("www.")
+    for platform, hosts in PLATFORM_HOSTS.items():
+        if any(host == item or host.endswith("." + item) for item in hosts):
+            return platform
+    return None
+
+
+def _checked_cookie_path(path: Path) -> Path:
+    if not path.is_file():
+        raise RuntimeError(f"cookie file not found: {path}")
+    if path.stat().st_size == 0:
+        raise RuntimeError(f"cookie file is empty: {path}")
+    return path.resolve()
+
+
+def cookies_file_for(url: str, *, explicit: str | None = None) -> Path | None:
+    """Resolve a Netscape cookie file for ``url`` (path only; never logs values).
+
+    Order: ``explicit`` → ``SVAF_COOKIES_<PLATFORM>`` → ``SVAF_COOKIES_FILE`` →
+    ``<repo>/cookies/<platform>.txt`` → ``<repo>/cookies/cookies.txt``.
+    Missing/empty explicit or env paths raise ``RuntimeError``; auto-discovered
+    files are used only when present.
+    """
+    platform = platform_for_url(url)
+    chosen = explicit
+    if not chosen and platform:
+        chosen = os.environ.get(f"SVAF_COOKIES_{platform.upper()}")
+    if not chosen:
+        chosen = os.environ.get("SVAF_COOKIES_FILE")
+    if chosen:
+        return _checked_cookie_path(Path(chosen).expanduser())
+    candidates = []
+    if platform:
+        candidates.append(COOKIES_DIR / f"{platform}.txt")
+    candidates.append(COOKIES_DIR / "cookies.txt")
+    for candidate in candidates:
+        if candidate.is_file():
+            return _checked_cookie_path(candidate)
+    return None
+
+
 def _download_social(url: str) -> tuple[str, bool]:
     """Download social media video to temp file with merged audio+video."""
     import tempfile
@@ -97,6 +153,9 @@ def _download_social(url: str) -> tuple[str, bool]:
     # YouTube now needs a JavaScript runtime to solve its challenges (yt-dlp EJS).
     if shutil.which("node"):
         cmd += ["--js-runtimes", "node"]
+    cookie_file = cookies_file_for(url)
+    if cookie_file is not None:
+        cmd += ["--cookies", str(cookie_file)]
     cmd.append(url)
     print(f"[SVAF][online] Downloading via yt-dlp...", file=sys.stderr)
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
